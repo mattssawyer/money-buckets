@@ -54,7 +54,7 @@ dependencies {
 	// plaid-java 29 pulls in old, vulnerable versions of these.
 	constraints {
 		implementation 'com.squareup.okio:okio:3.19.0'
-		implementation 'org.json:json:20260814'
+		implementation 'org.json:json:20261213'
 	}
 }
 
