@@ -11,7 +11,7 @@ import { formatMoney } from '../money'
  * zero. Pointing at a day reports it, so the page can show that day's figure.
  */
 const props = defineProps<{
-  past: BalancePoint[]
+  past: (BalancePoint & { events?: string[] })[]
   /** Empty when what's coming isn't known. */
   coming: ComingDay[]
   /** How many past days wide the chart is, so today stays put whatever the history's length. */
