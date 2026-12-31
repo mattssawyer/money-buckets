@@ -167,7 +167,7 @@ Status colors, used only when they mean something:
 - **Canvas** (`canvas`): the page background, a shade off white. Cards stand forward by their edge and shadow.
 - **Sidebar** (`sidebar`): the rail’s surface, and side panels inside dialogs. The full sidebar has a faint warm-to-cool wash instead (`--app-sidebar-wide`), so it reads as a place of its own.
 - **Dot** (`dot`, `dot-strong`): the days under a balance and the unfilled ticks of a gauge. Decoration only. The stronger one marks the current pay period.
-- **Tab bar**: canvas at 86% with a blur, on phones.
+- **Tab bar and title bar**: canvas at 86% with a blur, on phones.
 - **Surface** (`surface`): cards, dialogs, popovers, and the switch knob.
 - **Inset** (`inset`, `inset-hover`): recessed areas inside a card, such as payee icon fallbacks, progress tracks, the switch's off state and hovered nav icons. Skeletons use inset too.
 - **Ink Secondary** (`ink-secondary`): meta lines, captions, secondary labels and inactive nav.
@@ -190,11 +190,11 @@ Status colors, used only when they mean something:
 
 **Character:** One plain, slightly warm grotesque at every level. Hierarchy comes from size and weight (400 to 600), not from a second typeface or squeezed letters. Page titles are 600 at -0.015em, card and dialog titles 600 at -0.01em, and everything else, big figures above all, keeps the font's own spacing.
 
-The root size scales with the viewport: `clamp(14px, 0.5vw + 7.5px, 17px)`, which is 14px on phones, about 15px on laptops and 17px on large desktops. Every size below is in rem, so it follows the root. All font sizes come from the `--text-*` scale in `frontend/src/assets/main.css`. The big steps shrink at 900px and below.
+The root size scales with the viewport: `clamp(14px, 0.5vw + 7.5px, 17px)`, about 15px on laptops and 17px on large desktops. At 900px and below it's 16px and the scale is a step larger, for a screen held in a hand: rows 16px, meta lines 13px and tab labels 11px, which is the smallest text on a phone. Every size below is in rem, so it follows the root. All font sizes come from the `--text-*` scale in `frontend/src/assets/main.css`. The big steps shrink at 900px and below.
 
 ### Hierarchy
 - **Display**: big money figures. There are two steps: figures inside a card, such as guilt-free spending left and the ring's total (1.5rem, 1.375rem on phones), and a page's headline figure, such as Home's balance (2.5rem, 2.25rem on phones). They are weight 600 with tabular numerals, in one size and one color: cents are never shrunk or grayed.
-- **Headline**: empty-state headings (1.5rem). Page titles (the global `h1`) are smaller, at 1.125rem, so the figures lead.
+- **Headline**: empty-state headings (1.5rem). Page titles (the global `h1`) are smaller, at 1.125rem, so the figures lead. On phones they're 1.75rem, as in phone apps.
 - **Title**: card and section titles (the global `.card-title`). A card that's about one figure, such as Balance or Spending on Home, uses the quieter `.card-label` (body size, weight 500, Ink Secondary) so the figure is read first. Dialog and panel titles go one step up, to 1.125rem.
 - **Body**: list rows, paragraphs and controls. Transaction names use weight 500, and amounts use 550 with tabular numerals.
 - **Label**: secondary text and compact controls, such as legend titles, the guilt-free bar's heading and compact selects.
@@ -207,7 +207,7 @@ The root size scales with the viewport: `clamp(14px, 0.5vw + 7.5px, 17px)`, whic
 
 ## Layout
 
-Desktop is a fixed left sidebar (16.5rem wide, or a 5.5rem rail below 1200px) next to a scrolling page. Page padding is one token (`--app-page-padding`: 1.25rem on top, 2rem at the sides, 2.5rem at the bottom), and Home stops growing at 84rem. Home is two independent columns (`1.25fr 1fr`): Balance over Recent transactions, and Spending over Coming up. Balance and Spending are cards of the same height (at least 21.75rem from 901px up); the two lists have no card, and their text lines up with the text inside the cards above. Cards are 1.25rem apart. On phones the order is balance, spending, transactions, coming up. At 900px and below, everything stacks into a single column, the rail becomes a 4rem bottom tab bar that respects the safe area, and the page gains bottom padding so the tab bar never covers content. At 640px and below, dialogs that hold a whole list or form (`.app-sheet`) fill the screen.
+Desktop is a fixed left sidebar (16.5rem wide, or a 5.5rem rail below 1200px) next to a scrolling page. Page padding is one token (`--app-page-padding`: 1.25rem on top, 2rem at the sides, 2.5rem at the bottom), and Home stops growing at 84rem. Home is two independent columns (`1.25fr 1fr`): Balance over Recent transactions, and Spending over Coming up. Balance and Spending are cards of the same height (at least 21.75rem from 901px up); the two lists have no card, and their text lines up with the text inside the cards above. Cards are 1.25rem apart. On phones the order is balance, spending, transactions, coming up. At 900px and below, everything stacks into a single column, the rail becomes a 3.75rem bottom tab bar that respects the safe area, and the page gains bottom padding so the tab bar never covers content. At 640px and below, lists outside cards run the width of the page, and dialogs become sheets.
 
 Spacing works in quarter-rems: 0.25 and 0.5 inside a component, 0.75 to 1 between related items, and 1.25 to 1.5 for card padding and page edges. Card padding is 1.125rem on top and 1.25rem on the sides and bottom. Lists are dense but tappable: rows are at least 3.25rem tall. Tables and dialogs divide rows with hairlines; Home, Investments and Spending Plan rule only the heading and uses space and a hover highlight between rows.
 
@@ -216,6 +216,8 @@ On touch screens (900px and below, or any coarse pointer), everything tappable i
 Heading rows reserve their full height from the start (`--app-control-height`, `--app-control-height-sm`), so a row is just as tall before its button or select loads as after. Loading states are skeleton cards in the final layout, not spinners.
 
 **The Same Task Everywhere Rule.** Phone and desktop get the same tasks and the same information. Phones re-flow layout; they never drop features.
+
+**The Stays Put Rule.** The sidebar or tab bar and every opened page stay alive (`AppFrame.vue`). Going back to a page shows it as it was left, scroll and all, and its `refresh()` loads new data behind it: no loading state, and what's on screen stays if that fails. Skeletons are for a page's first load only. Tabs switch without an animation.
 
 ## Elevation & Depth
 
@@ -226,7 +228,7 @@ Barely lifted. Cards have a crisp 1px alpha ring, a contact shadow and a soft on
 - **Float** (`box-shadow: 0 1px 6px rgb(11 11 11 / 6%), 0 0 0 1px rgb(11 11 11 / 8%)`): popovers. Tooltips use the shadow without the ring.
 
 ### Named Rules
-**The Paper, Not Glass Rule.** Depth is a sheet of paper on a desk, not a floating panel. Don't use colored shadows, or any that spread wider than the card. The only blur in the app is the phone tab bar's backdrop.
+**The Paper, Not Glass Rule.** Depth is a sheet of paper on a desk, not a floating panel. Don't use colored shadows, or any that spread wider than the card. The only blur in the app is behind the phone's tab bar and title bar.
 
 ## Shapes
 
@@ -259,7 +261,9 @@ Quiet and precise: every control is a neutral shape with one clear state change.
 ### Navigation
 - **Desktop sidebar (1200px and up):** the logo and name, then 2.25rem rows: Home, Transactions, Recurring (with a black count of guesses to confirm) and Investments. Transactions and Recurring open their dialogs over any page. Two sections that fold follow. Plan has the Spending Plan page and, joined to it by a thin curved line, the four buckets with what's left of each this month. Accounts has every tracked account with your part of its balance, and All accounts. Settings is pinned to the bottom. The page you're on has a soft gray gradient behind it. Figures are kept between pages and update quietly; when one can't load, a line says so with Try again. It lives in `MainMenu.vue`, with its data in `sidebar.ts`.
 - **Rail (901 to 1199px):** the logo, then icon-over-label items (18px Lucide icons at stroke 1.75, labels at 0.6875rem/500), with Settings pinned to the bottom. Inactive items are Ink Secondary, and hovered icons get an inset tile. The active item is Ink, its icon sits on the same 7% ink tile, faintly filled, and a 4px Ink bar marks the left edge.
-- **Phone tab bar:** the same items in a row at the bottom, on a translucent canvas with blur and a hairline top border. The active bar moves to the top edge.
+- **Phone tab bar (900px and below):** Home, Activity, Plan, Investments and Accounts, on a translucent canvas with blur and a hairline top border. The active bar moves to the top edge. Settings is under the avatar and has a back button. Tapping the tab you're on goes back to the top.
+- **Page header (`PageHeader.vue`):** the title, its actions and the avatar. On phones the title is large (1.75rem), actions shrink to icons, and once the title scrolls away a slim bar with the page's name fades in at the top.
+- **Activity (below 1200px):** Transactions and Recurring as one page, with the account to list. Home's View all goes there. The full sidebar opens the same lists in dialogs instead. On phones, transactions keep loading as you scroll.
 
 ### Tile
 A 1.5rem rounded square with a white icon, lit from above: a slight gradient, a bright top edge and a shadow in its own color (`.tile` in `main.css`). Black for accounts and card titles, and a bucket's color for that bucket. It marks things you have, so pages and actions keep plain line icons, and payees keep round ones.
@@ -277,7 +281,9 @@ Where its card is at least 36rem wide a transaction is a single 3.25rem line in 
 An account is a black tile, its name, a quiet second line and its balance on the right (`AccountTile.vue`). On Accounts, a phone shows what each one counts toward ("Spending and net worth · Your 50%"), and a tap opens its switches, one account at a time; wider screens show the switches in columns with one set of names at the top. On Investments each row has a small trend line without a scale, and picking a row puts that account on the big chart, where it can be left out of net worth. Phones show the change as a percent only.
 
 ### Bottom Sheet
-Small editors (`class="bottom-sheet"`) come up from the bottom edge of a phone at full width, with Save across the sheet. A dialog with a text field stays centred, clear of the keyboard. Whole lists and forms use `.app-sheet` and fill the screen.
+Every dialog is an `AppDialog.vue`. On phones, small editors (`class="bottom-sheet"`) come up from the bottom edge at full width, with Save across the sheet, and whole forms (`.app-sheet`) take the screen but for a strip of the page behind. A sheet follows a finger down from its grabber, or from its content once that's scrolled to the top, and closes past a third of its height or with a flick. Pulling up gives a little and springs back. It opens over 420ms and closes over 280ms on `cubic-bezier(0.32, 0.72, 0, 1)`, stays above the keyboard, and is a step in the browser's history, so swiping back closes it. The short delete confirmation stays centred.
+
+**The Ask First Rule.** A dialog with unsaved changes (`unsaved`) asks before closing, however it's closed.
 
 ### Balance Timeline
 Home's balance day by day (`BalanceTimeline.vue`), a column of dots each: solid for the last 61 days (33 on phones), a line at Today, then hollow for the 14 days ahead. The days ahead count only known recurring bills and pay on the accounts in the balance (`accounts/forecast.ts`). The current pay period is darker, and Payday is labelled. It's under 8rem tall on a square grid as wide as the card, so its rows follow from its width.
@@ -316,4 +322,4 @@ Data arrives once: the timeline is drawn left to right, the ring draws, the gaug
 - **Don't** use hard-coded hex values or one-off font sizes in components. Add a token if one is really missing.
 - **Don't** repeat on a row what its icon, column or dialog already says.
 - **Don't** put cards inside cards. Group things inside a card with hairline dividers and inset tones.
-- **Don't** use shadows heavier than Hairline lift and Float (a tile has its own small one), and don't use blur anywhere except the phone tab bar.
+- **Don't** use shadows heavier than Hairline lift and Float (a tile has its own small one), and don't use blur anywhere except the phone's tab bar and title bar.

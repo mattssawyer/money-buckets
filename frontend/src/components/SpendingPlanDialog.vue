@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import Dialog from 'primevue/dialog'
+import { ref, watch } from 'vue'
+import AppDialog from './AppDialog.vue'
 import SpendingPlanSetup from './SpendingPlanSetup.vue'
 import type { SavedPlan } from '../spendingPlan/savedPlan'
 
@@ -19,16 +20,16 @@ const emit = defineEmits<{
 }>()
 
 const visible = defineModel<boolean>('visible', { required: true })
+const unsaved = ref(false)
+// Each opening starts without changes.
+watch(visible, () => (unsaved.value = false))
 </script>
 
 <template>
-  <Dialog
+  <AppDialog
     v-model:visible="visible"
-    modal
-    dismissable-mask
-    block-scroll
     :header="header"
-    :draggable="false"
+    :unsaved="unsaved"
     class="app-sheet"
     aria-labelledby="plan-dialog-title"
     :style="{ width: 'min(76rem, calc(100vw - 2rem))', height: '88dvh', maxHeight: '92dvh' }"
@@ -55,9 +56,10 @@ const visible = defineModel<boolean>('visible', { required: true })
       :saved="saved"
       :replacing="replacing"
       :focus-buffer="focusBuffer"
+      @unsaved="unsaved = $event"
       @saved="(plan) => emit('saved', plan)"
     />
-  </Dialog>
+  </AppDialog>
 </template>
 
 <style scoped>

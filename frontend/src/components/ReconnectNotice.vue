@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import {
@@ -29,6 +29,15 @@ watch(
 )
 
 onMounted(load)
+// The page is kept while others show, and a bank may have been fixed or broken since.
+let left = false
+onDeactivated(() => {
+  left = true
+  closePlaidLink()
+})
+onActivated(() => {
+  if (left) void load()
+})
 
 onUnmounted(() => {
   disposed = true

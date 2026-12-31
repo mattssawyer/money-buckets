@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { Check } from '@lucide/vue'
 import Button from 'primevue/button'
-import Dialog from 'primevue/dialog'
+import AppDialog from './AppDialog.vue'
 import Message from 'primevue/message'
 import {
   answerRecurringCandidate,
@@ -65,6 +65,7 @@ const changed = computed(
     (bucket.value !== (props.transaction.bucket ?? '') ||
       category.value !== (props.transaction.category ?? '')),
 )
+const unsaved = computed(() => changed.value && isSpending.value && !!payee.value)
 const categories = computed(() => {
   const current = props.transaction?.category
   // Keep whatever Plaid said on the list, even a category it added after this list was written.
@@ -157,11 +158,9 @@ function formatDate(date: string) {
 </script>
 
 <template>
-  <Dialog
+  <AppDialog
     v-model:visible="visible"
-    modal
-    dismissable-mask
-    :draggable="false"
+    :unsaved="unsaved"
     class="bottom-sheet"
     aria-labelledby="transaction-editor-title"
     :style="{ width: 'min(26rem, calc(100vw - 2rem))' }"
@@ -305,7 +304,7 @@ function formatDate(date: string) {
 
       <Message v-if="error" severity="error">{{ error }}</Message>
     </div>
-  </Dialog>
+  </AppDialog>
 </template>
 
 <style scoped>

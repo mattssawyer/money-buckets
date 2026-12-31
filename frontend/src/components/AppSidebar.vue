@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { House, Landmark, Settings, TrendingUp, Wallet } from '@lucide/vue'
-import { RouterLink } from 'vue-router'
+import { House, Landmark, ReceiptText, Settings, TrendingUp, Wallet } from '@lucide/vue'
+import { RouterLink, useRoute } from 'vue-router'
 import MainMenu from './MainMenu.vue'
 import { useMediaQuery } from '../useMediaQuery'
 
@@ -19,11 +19,23 @@ const wide = useMediaQuery('(min-width: 1200px)')
 
 const items = [
   { name: 'Home', to: '/', icon: House },
-  { name: 'Spending Plan', to: '/spending-plan', icon: Wallet },
+  { name: 'Activity', to: '/activity', icon: ReceiptText },
+  { name: 'Plan', to: '/spending-plan', icon: Wallet },
   { name: 'Investments', to: '/investments', icon: TrendingUp },
   { name: 'Accounts', to: '/accounts', icon: Landmark },
   { name: 'Settings', to: '/settings', icon: Settings, bottom: true },
 ]
+
+const route = useRoute()
+
+/** Tapping the tab you're on goes back to the top of its page. */
+function toTop(to: string) {
+  if (route?.path !== to) return
+  const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const top: ScrollToOptions = { top: 0, behavior: smooth ? 'smooth' : 'auto' }
+  window.scrollTo(top)
+  document.querySelector('.page-scroller')?.scrollTo(top)
+}
 </script>
 
 <template>
@@ -36,7 +48,12 @@ const items = [
     <MainMenu v-if="wide" :starting="starting" @changed="$emit('changed')" />
     <ul v-else class="rail-items">
       <li v-for="item in items" :key="item.name" :class="{ 'rail-bottom': item.bottom }">
-        <RouterLink :to="item.to" class="rail-item" exact-active-class="rail-item-active">
+        <RouterLink
+          :to="item.to"
+          class="rail-item"
+          exact-active-class="rail-item-active"
+          @click="toTop(item.to)"
+        >
           <span class="rail-indicator" aria-hidden="true" />
           <span class="rail-icon">
             <component :is="item.icon" :size="18" :stroke-width="1.75" aria-hidden="true" />
@@ -134,8 +151,10 @@ const items = [
   height: 1.125rem;
 }
 
-.rail-item:hover .rail-icon {
-  background: var(--app-inset-hover);
+@media (hover: hover) {
+  .rail-item:hover .rail-icon {
+    background: var(--app-inset-hover);
+  }
 }
 
 .rail-item-active {
@@ -229,16 +248,24 @@ const items = [
     gap: 0;
   }
 
+  /* Settings is under the avatar here, so the bar has room for the pages. */
   .rail-bottom {
-    margin-top: 0;
+    display: none;
+  }
+
+  .rail-items > li {
+    flex: 1;
+    min-width: 0;
   }
 
   .rail-item {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 0.25rem auto auto;
-    row-gap: 0.25rem;
-    min-width: 4rem;
-    padding: 0 0 0.5rem;
+    row-gap: 0.125rem;
+    min-height: 100%;
+    padding: 0;
+    -webkit-touch-callout: none;
+    user-select: none;
   }
 
   .rail-indicator {
@@ -252,8 +279,14 @@ const items = [
   }
 
   .rail-icon {
+    height: 1.75rem;
     grid-row: 2;
     grid-column: 1;
+    transition: scale 200ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  .rail-item:active .rail-icon {
+    scale: 0.88;
   }
 
   .rail-label {

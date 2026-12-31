@@ -44,21 +44,33 @@ export function useSelectedAccount() {
     return yourBalance(balanceAccounts.value)
   })
 
-  /** Loads accounts and resolves the selection. On failure, keeps what was already loaded. */
-  async function load() {
-    loading.value = true
-    failed.value = false
+  /**
+   * Loads accounts and resolves the selection. On failure, keeps what was already loaded. A quiet
+   * load happens behind what's on screen, so it shows neither a loading state nor a failure.
+   */
+  async function load({ quiet = false } = {}) {
+    if (!quiet) loading.value = true
+    if (!quiet) failed.value = false
     try {
       const loaded = (await getAccounts()).filter((account) => account.tracks_spending)
       if (disposed) return
       accounts.value = loaded
       selectedAccountId.value = chooseAccount(loaded, selectedAccountId.value)
       remember(selectedAccountId.value)
+      failed.value = false
     } catch {
-      if (!disposed) failed.value = true
+      if (!disposed && !quiet) failed.value = true
     } finally {
       if (!disposed) loading.value = false
     }
+  }
+
+  /** Follows a choice made on another page. Returns whether the selection changed. */
+  function follow(): boolean {
+    const choice = recall()
+    if (choice === selectedAccountId.value) return false
+    selectedAccountId.value = choice
+    return true
   }
 
   /**
@@ -88,6 +100,7 @@ export function useSelectedAccount() {
     loading: readonly(loading),
     failed: readonly(failed),
     load,
+    follow,
     select,
   }
 }

@@ -32,4 +32,7 @@ app.use(createPinia())
 app.use(router)
 app.mount('#app')
 
+// iOS only shows presses (:active) on a page that listens for touches.
+document.addEventListener('touchstart', () => {}, { passive: true })
+
 void startAuth(workosClientId)

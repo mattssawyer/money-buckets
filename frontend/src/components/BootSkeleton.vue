@@ -17,7 +17,7 @@ defineProps<{ home: boolean }>()
     <AppSidebar starting />
     <main class="boot-page" role="status" aria-label="Loading" aria-busy="true">
       <div class="boot-heading">
-        <Skeleton width="min(60%, 15rem)" height="calc(var(--text-lg) * 1.2)" />
+        <Skeleton width="min(60%, 15rem)" height="calc(var(--text-xl) * 1.2)" />
         <Skeleton shape="circle" size="2rem" />
       </div>
 
@@ -285,6 +285,11 @@ defineProps<{ home: boolean }>()
   .boot-legend {
     gap: 2.6rem;
     padding: 1.25rem 0 2.8rem;
+  }
+
+  .boot-transactions,
+  .boot-recurring {
+    padding-inline: 0;
   }
 
   .boot-chart {

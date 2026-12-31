@@ -142,7 +142,7 @@ describe('accounts page', () => {
 
     expect(wrapper.findAll('.toggle-counts').map((counts) => counts.text())).toEqual([
       'Spending and net worth',
-      'Spending and net worth · Your 60%',
+      'Spending and net worth · Your\u00a060%',
       'Spending only',
       'Net worth',
     ])

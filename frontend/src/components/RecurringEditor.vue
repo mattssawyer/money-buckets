@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
-import Dialog from 'primevue/dialog'
+import AppDialog from './AppDialog.vue'
 import Message from 'primevue/message'
 import {
   answerRecurringCandidate,
@@ -35,6 +35,12 @@ const payee = computed<PayeeRef | undefined>(() =>
   props.stream?.kind && props.stream.merchant_key
     ? { kind: props.stream.kind, merchant_key: props.stream.merchant_key }
     : undefined,
+)
+const unsaved = computed(
+  () =>
+    !!payee.value &&
+    props.stream?.status !== 'DISMISSED' &&
+    frequency.value !== (props.stream?.frequency ?? ''),
 )
 const frequencies = computed(() => {
   const current = props.stream?.frequency
@@ -100,11 +106,9 @@ async function run(change: () => Promise<void>) {
 </script>
 
 <template>
-  <Dialog
+  <AppDialog
     v-model:visible="visible"
-    modal
-    dismissable-mask
-    :draggable="false"
+    :unsaved="unsaved"
     class="bottom-sheet"
     aria-labelledby="recurring-editor-title"
     :style="{ width: 'min(26rem, calc(100vw - 2rem))' }"
@@ -232,7 +236,7 @@ async function run(change: () => Promise<void>) {
 
       <Message v-if="error" severity="error">{{ error }}</Message>
     </div>
-  </Dialog>
+  </AppDialog>
 </template>
 
 <style scoped>

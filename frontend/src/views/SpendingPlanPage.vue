@@ -3,10 +3,9 @@ import { ArrowRight, CloudOff, Pencil, Wallet } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import Button from 'primevue/button'
-import AppSidebar from '../components/AppSidebar.vue'
+import PageHeader from '../components/PageHeader.vue'
 import SkeletonCard from '../components/SkeletonCard.vue'
 import SkeletonRows from '../components/SkeletonRows.vue'
-import UserMenu from '../components/UserMenu.vue'
 import SpendingPlanOverview from '../components/SpendingPlanOverview.vue'
 import SpendingPlanDialog from '../components/SpendingPlanDialog.vue'
 import { getSpendingPlan } from '../api/SpendingPlanService'
@@ -43,6 +42,18 @@ async function loadPlan() {
   }
 }
 
+/** Loads the plan again behind what's on screen, which stays if that fails. */
+async function refresh() {
+  if (loadError.value) return loadPlan()
+  try {
+    const saved = await getSpendingPlan()
+    savedPlan.value = saved ? fromSaved(saved) : null
+  } catch {
+    // The plan on screen is still the last answer.
+  }
+}
+defineExpose({ refresh })
+
 function openDialog(mode: DialogMode, buffer = false) {
   dialogMode.value = mode
   focusBuffer.value = buffer
@@ -57,31 +68,26 @@ function onSaved(plan: SavedPlan) {
 </script>
 
 <template>
-  <div class="app-shell">
-    <AppSidebar />
-    <main class="spending-plan-page" aria-labelledby="spending-plan-heading">
-      <header class="page-heading">
-        <h1 id="spending-plan-heading">Spending Plan</h1>
-        <div class="page-actions">
-          <Button
-            v-if="savedPlan && !loadError"
-            label="Edit plan"
-            aria-label="Edit plan"
-            severity="secondary"
-            aria-haspopup="dialog"
-            class="edit-button"
-            @click="openDialog('edit')"
-          >
-            <template #icon>
-              <Pencil :size="16" :stroke-width="1.75" aria-hidden="true" />
-            </template>
-          </Button>
-          <RouterLink v-else-if="!loading" to="/accounts" class="accounts-link hit-area"
-            >Tracked accounts</RouterLink
-          >
-          <UserMenu />
-        </div>
-      </header>
+  <div class="page">
+    <main class="spending-plan-page page-scroller" aria-labelledby="spending-plan-heading">
+      <PageHeader title="Spending Plan" heading-id="spending-plan-heading">
+        <Button
+          v-if="savedPlan && !loadError"
+          label="Edit plan"
+          aria-label="Edit plan"
+          severity="secondary"
+          aria-haspopup="dialog"
+          class="edit-button"
+          @click="openDialog('edit')"
+        >
+          <template #icon>
+            <Pencil :size="16" :stroke-width="1.75" aria-hidden="true" />
+          </template>
+        </Button>
+        <RouterLink v-else-if="!loading" to="/accounts" class="accounts-link hit-area"
+          >Tracked accounts</RouterLink
+        >
+      </PageHeader>
 
       <div
         v-if="loading"
@@ -147,12 +153,6 @@ function onSaved(plan: SavedPlan) {
 </template>
 
 <style scoped>
-.app-shell {
-  display: flex;
-  align-items: stretch;
-  height: 100svh;
-}
-
 .spending-plan-page {
   display: flex;
   flex: 1;
@@ -164,25 +164,11 @@ function onSaved(plan: SavedPlan) {
   overflow: auto;
 }
 
-.page-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  /* As tall on every page, so the title doesn't move between them. */
-  min-height: var(--app-control-height);
-}
-
-.page-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
 .accounts-link {
   color: var(--app-text-secondary);
-  font-size: var(--text-base);
+  font-size: var(--text-sm);
   font-weight: 500;
+  text-align: right;
 }
 
 .accounts-link:hover {
@@ -242,25 +228,16 @@ h2 {
 }
 
 @media (max-width: 640px) {
-  /* Editing shrinks to an icon beside the avatar, as adding an account does on Home. */
-  .page-actions {
-    gap: 0.5rem;
-  }
-
-  .edit-button {
-    width: 2.5rem;
-    height: 2.5rem;
-    padding: 0;
-  }
-
-  .edit-button :deep(.p-button-label) {
-    display: none;
-  }
-
   .plan-prompt {
     flex: none;
     min-height: 20rem;
     padding: 2rem 1.25rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .lines-loading {
+    padding: 0;
   }
 }
 </style>

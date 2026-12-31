@@ -53,6 +53,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   saved: [plan: SavedPlan]
+  /** Whether the user has changes here that aren't saved. */
+  unsaved: [unsaved: boolean]
 }>()
 
 interface PlanItem extends PlanItemDraft {
@@ -202,6 +204,20 @@ if (props.saved) {
 }
 
 watch(planRequest, evaluateSoon)
+
+/** What the user entered, without the defaults that fill in blank lines. */
+const entered = computed(() =>
+  JSON.stringify([takeHome.value, grossPay.value, bufferPercent.value, plan.value]),
+)
+// A new plan starts from the suggestions, once they've loaded.
+const startedFrom = ref(editing ? entered.value : undefined)
+watch(loadingEstimates, (loading) => {
+  if (!loading) startedFrom.value ??= entered.value
+})
+watch(
+  () => startedFrom.value !== undefined && entered.value !== startedFrom.value,
+  (unsaved) => emit('unsaved', unsaved),
+)
 // A new plan has no totals yet, so its first ones are asked for straight away.
 if (!props.saved) void evaluate()
 
@@ -1504,6 +1520,7 @@ h2 {
 
 .breakdown {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   /* The line drops from the chevron that opened it. */
   margin: 0 0 0.5rem 2.5rem;
   padding-left: 0.75rem;

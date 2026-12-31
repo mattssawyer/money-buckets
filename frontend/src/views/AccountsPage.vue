@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { CloudOff, Landmark, Plus } from '@lucide/vue'
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
-import AppSidebar from '../components/AppSidebar.vue'
 import SkeletonRows from '../components/SkeletonRows.vue'
-import UserMenu from '../components/UserMenu.vue'
+import PageHeader from '../components/PageHeader.vue'
 import InfoTip from '../components/InfoTip.vue'
 import AccountSettings from '../components/AccountSettings.vue'
 import ReconnectNotice from '../components/ReconnectNotice.vue'
@@ -28,6 +27,7 @@ const sameInstitution = ref<PlaidItem[]>([])
 let disposed = false
 
 onMounted(load)
+onDeactivated(closePlaidLink)
 
 onUnmounted(() => {
   disposed = true
@@ -45,6 +45,18 @@ async function load() {
     if (!disposed) loading.value = false
   }
 }
+
+/** Loads the accounts again behind what's on screen, which stays if that fails. */
+async function refresh() {
+  if (loadError.value) return load()
+  try {
+    const loaded = await getAccounts()
+    if (!disposed) accounts.value = loaded
+  } catch {
+    // The accounts on screen are still the last answer.
+  }
+}
+defineExpose({ refresh })
 
 /** Connects banks through Plaid Link, then lists their accounts. */
 async function linkAccount() {
@@ -74,25 +86,65 @@ function onOlderRemoved(itemIds: string[]) {
 </script>
 
 <template>
-  <div class="app-shell">
-    <AppSidebar />
-    <main class="accounts-page" aria-labelledby="accounts-heading">
-      <header class="page-heading">
-        <div class="title-row">
-          <div class="page-title">
-            <h1 id="accounts-heading">Accounts</h1>
-            <InfoTip
-              label="About accounts"
-              text="Choose which accounts count toward your spending and your net worth. For an account you split with someone, set your share, and only your part counts."
-            />
+  <main class="accounts-page page-scroller" aria-labelledby="accounts-heading">
+    <PageHeader title="Accounts" heading-id="accounts-heading">
+      <template #beside>
+        <InfoTip
+          label="About accounts"
+          text="Choose which accounts count toward your spending and your net worth. For an account you split with someone, set your share, and only your part counts."
+        />
+      </template>
+      <Button
+        v-if="accounts.length"
+        :label="linking ? 'Connecting…' : 'Add an account'"
+        :aria-label="linking ? 'Connecting…' : 'Add an account'"
+        :loading="linking"
+        :disabled="linking"
+        class="add-account-button"
+        @click="linkAccount"
+      >
+        <template #icon v-if="!linking">
+          <Plus :size="16" :stroke-width="1.75" aria-hidden="true" />
+        </template>
+      </Button>
+    </PageHeader>
+
+    <div class="accounts-content">
+      <ReconnectNotice @reconnected="load" />
+      <SameInstitutionNotices
+        :items="sameInstitution"
+        @removed="onOlderRemoved"
+        @dismiss="forgetOlder"
+      />
+      <Message v-if="linkError" severity="error">{{ linkError }}</Message>
+
+      <div v-if="loading" class="page-loading" role="status" aria-label="Loading your accounts">
+        <SkeletonRows :rows="4" />
+        <SkeletonRows :rows="2" />
+      </div>
+
+      <section v-else-if="loadError" class="panel prompt" aria-labelledby="load-error-heading">
+        <div class="prompt-content">
+          <div class="prompt-icon" aria-hidden="true">
+            <CloudOff :size="24" :stroke-width="1.75" />
           </div>
+          <h2 id="load-error-heading">We couldn’t load your accounts.</h2>
+          <p>Check your connection and try again.</p>
+          <Button label="Try again" severity="secondary" @click="load" />
+        </div>
+      </section>
+
+      <section v-else-if="!accounts.length" class="panel prompt" aria-labelledby="empty-heading">
+        <div class="prompt-content">
+          <div class="prompt-icon" aria-hidden="true">
+            <Landmark :size="24" :stroke-width="1.75" />
+          </div>
+          <h2 id="empty-heading">No accounts yet</h2>
+          <p>Connect a bank or credit card account through Plaid to see it here.</p>
           <Button
-            v-if="accounts.length"
             :label="linking ? 'Connecting…' : 'Add an account'"
-            :aria-label="linking ? 'Connecting…' : 'Add an account'"
             :loading="linking"
             :disabled="linking"
-            class="add-account-button"
             @click="linkAccount"
           >
             <template #icon v-if="!linking">
@@ -100,67 +152,14 @@ function onOlderRemoved(itemIds: string[]) {
             </template>
           </Button>
         </div>
-        <UserMenu />
-      </header>
+      </section>
 
-      <div class="accounts-content">
-        <ReconnectNotice @reconnected="load" />
-        <SameInstitutionNotices
-          :items="sameInstitution"
-          @removed="onOlderRemoved"
-          @dismiss="forgetOlder"
-        />
-        <Message v-if="linkError" severity="error">{{ linkError }}</Message>
-
-        <div v-if="loading" class="page-loading" role="status" aria-label="Loading your accounts">
-          <SkeletonRows :rows="4" />
-          <SkeletonRows :rows="2" />
-        </div>
-
-        <section v-else-if="loadError" class="panel prompt" aria-labelledby="load-error-heading">
-          <div class="prompt-content">
-            <div class="prompt-icon" aria-hidden="true">
-              <CloudOff :size="24" :stroke-width="1.75" />
-            </div>
-            <h2 id="load-error-heading">We couldn’t load your accounts.</h2>
-            <p>Check your connection and try again.</p>
-            <Button label="Try again" severity="secondary" @click="load" />
-          </div>
-        </section>
-
-        <section v-else-if="!accounts.length" class="panel prompt" aria-labelledby="empty-heading">
-          <div class="prompt-content">
-            <div class="prompt-icon" aria-hidden="true">
-              <Landmark :size="24" :stroke-width="1.75" />
-            </div>
-            <h2 id="empty-heading">No accounts yet</h2>
-            <p>Connect a bank or credit card account through Plaid to see it here.</p>
-            <Button
-              :label="linking ? 'Connecting…' : 'Add an account'"
-              :loading="linking"
-              :disabled="linking"
-              @click="linkAccount"
-            >
-              <template #icon v-if="!linking">
-                <Plus :size="16" :stroke-width="1.75" aria-hidden="true" />
-              </template>
-            </Button>
-          </div>
-        </section>
-
-        <AccountSettings v-else v-model:accounts="accounts" />
-      </div>
-    </main>
-  </div>
+      <AccountSettings v-else v-model:accounts="accounts" />
+    </div>
+  </main>
 </template>
 
 <style scoped>
-.app-shell {
-  display: flex;
-  align-items: stretch;
-  height: 100svh;
-}
-
 .accounts-page {
   display: flex;
   flex: 1;
@@ -172,35 +171,12 @@ function onOlderRemoved(itemIds: string[]) {
   overflow: auto;
 }
 
-.page-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  /* As tall on every page, so the title doesn't move between them. */
-  min-height: var(--app-control-height);
-}
-
 /* Capped so each account's balance and switches stay close to its name. */
 .accounts-content {
   display: grid;
   gap: 1.25rem;
   width: 100%;
   max-width: 64rem;
-}
-
-.title-row {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.page-title {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
 }
 
 .page-loading {
@@ -251,20 +227,9 @@ function onOlderRemoved(itemIds: string[]) {
   }
 }
 
-/* Adding an account shrinks to an icon beside the avatar, as on Home. */
 @media (max-width: 640px) {
-  .page-heading {
-    gap: 0.5rem;
-  }
-
-  .add-account-button {
-    width: 2.5rem;
-    height: 2.5rem;
+  .page-loading {
     padding: 0;
-  }
-
-  .add-account-button :deep(.p-button-label) {
-    display: none;
   }
 }
 </style>

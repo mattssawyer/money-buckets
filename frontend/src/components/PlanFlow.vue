@@ -213,11 +213,12 @@ const sourceLabelStyle = {
 /* On a phone the drawing shrinks, so its labels do too, or they'd run past the card's edges. */
 @media (max-width: 480px) {
   .flow-label-name {
-    font-size: var(--text-base);
+    font-size: 0.875rem;
   }
 
+  .flow-label-range,
   .flow-source-label {
-    font-size: var(--text-xs);
+    font-size: 0.75rem;
   }
 }
 

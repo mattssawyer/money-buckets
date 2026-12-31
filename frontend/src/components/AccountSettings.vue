@@ -62,7 +62,7 @@ function countsToward(account: PlaidAccount) {
             ? 'Net worth only'
             : 'Net worth'
           : 'Not counted'
-  return isShared(account) ? `${counted} · Your ${account.share_percent}%` : counted
+  return isShared(account) ? `${counted} · Your\u00a0${account.share_percent}%` : counted
 }
 </script>
 
@@ -482,6 +482,13 @@ function countsToward(account: PlaidAccount) {
 @media (prefers-reduced-motion: reduce) {
   .toggle-chevron {
     transition: none;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Lists run the width of the page, which leaves names the room they need. */
+  .account-group {
+    padding: 0;
   }
 }
 </style>

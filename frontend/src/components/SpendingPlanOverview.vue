@@ -460,4 +460,12 @@ h2 {
     gap: 1rem 0.75rem;
   }
 }
+
+@media (max-width: 640px) {
+  /* Lists run the width of the page, as everywhere on phones. */
+  .bucket-card,
+  .overview-footer {
+    padding: 0;
+  }
+}
 </style>

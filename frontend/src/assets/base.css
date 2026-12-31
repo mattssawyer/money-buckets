@@ -14,13 +14,19 @@ p {
 
 :root {
   color-scheme: light;
-  /* 14px on phones, ~15px on laptops, 17px on large desktops. */
+  /* ~15px on laptops, 17px on large desktops; phones have their own size below. */
   font-size: clamp(14px, 0.5vw + 7.5px, 17px);
   font-family: var(--app-font);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+@media (max-width: 900px) {
+  :root {
+    font-size: 100%;
+  }
 }
 
 body {

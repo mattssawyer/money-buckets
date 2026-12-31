@@ -246,7 +246,7 @@ describe('investments page', () => {
     expect(wrapper.get('[aria-label="Checking ••8889"]').text()).toContain('$5,000.00')
     // A shared account counts at your share, and a debt below zero.
     const shared = wrapper.get('[aria-label="Joint ••1111"]')
-    expect(shared.text()).toContain('Checking · Your 50%')
+    expect(shared.text()).toContain('Checking · Your\u00a050%')
     expect(shared.text()).toContain('$1,500.00')
     expect(wrapper.get('[aria-label="Visa ••2222"]').text()).toContain('Credit card')
     expect(wrapper.get('[aria-label="Visa ••2222"]').text()).toContain('-$400.00')

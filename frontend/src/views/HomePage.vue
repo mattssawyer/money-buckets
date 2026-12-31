@@ -9,16 +9,16 @@ import {
   Plus,
   Wallet,
 } from '@lucide/vue'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, onDeactivated, onMounted, onUnmounted, ref } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import Skeleton from 'primevue/skeleton'
-import AppSidebar from '../components/AppSidebar.vue'
 import BalanceTimeline from '../components/BalanceTimeline.vue'
 import GuiltFreeProgress from '../components/GuiltFreeProgress.vue'
 import InfoTip from '../components/InfoTip.vue'
-import { PHONE_QUERY, useMediaQuery } from '../useMediaQuery'
+import { NARROW_QUERY, PHONE_QUERY, useMediaQuery } from '../useMediaQuery'
+import PageHeader from '../components/PageHeader.vue'
 import RollingFigure from '../components/RollingFigure.vue'
 import SpendingRing from '../components/SpendingRing.vue'
 import SpendingPlanDialog from '../components/SpendingPlanDialog.vue'
@@ -28,7 +28,6 @@ import TransactionEditor from '../components/TransactionEditor.vue'
 import RecurringDialog from '../components/RecurringDialog.vue'
 import ReconnectNotice from '../components/ReconnectNotice.vue'
 import TransactionsDialog from '../components/TransactionsDialog.vue'
-import UserMenu from '../components/UserMenu.vue'
 import PayeeIcon from '../components/PayeeIcon.vue'
 import { closePlaidLink, openMultiItemLink } from '../plaid/plaidLink'
 import {
@@ -153,6 +152,7 @@ const {
   failed: accountsFailed,
   load: loadAccountList,
   select: selectAccount,
+  follow: followAccountChoice,
 } = useSelectedAccount()
 const balanceError = computed(() =>
   accountsFailed.value ? 'We couldn’t load your accounts. Please try again.' : '',
@@ -324,6 +324,7 @@ const startRecurring = latestRequest()
 const startBalanceHistory = latestRequest()
 
 onMounted(loadConnections)
+onDeactivated(closePlaidLink)
 onUnmounted(() => {
   disposed = true
   clearTimeout(unsortedRecheck)
@@ -340,7 +341,20 @@ function edit(transaction: PlaidTransaction) {
   editorVisible.value = true
 }
 
+// Wide screens list everything in a dialog over Home; the rest have the Activity page for it.
+const listsOnActivity = useMediaQuery(NARROW_QUERY)
+const router = useRouter()
+
+function openTransactions() {
+  if (!listsOnActivity.value) allTransactionsVisible.value = true
+  else void router.push({ name: 'activity', query: { show: 'transactions' } })
+}
+
 function openRecurring(tab: 'recurring' | 'possible') {
+  if (listsOnActivity.value) {
+    void router.push({ name: 'activity', query: { show: tab } })
+    return
+  }
   recurringStartTab.value = tab
   allRecurringVisible.value = true
 }
@@ -431,9 +445,32 @@ async function loadConnections() {
   }
 }
 
-function loadCards() {
-  return Promise.all([loadTransactions(), loadSpending(), loadRecurring()])
+function loadCards({ quiet = false } = {}) {
+  return Promise.all([loadTransactions(quiet), loadSpending(quiet), loadRecurring(quiet)])
 }
+
+/** Loads everything again behind what's on screen, which stays wherever that fails. */
+async function refresh() {
+  if (initialLoading.value) return
+  if (connectionError.value) return loadConnections()
+  // An account picked on Activity is what Home shows too.
+  const quiet = !followAccountChoice()
+  const shown = selectedAccountId.value
+  await Promise.all([
+    loadCards({ quiet }),
+    loadSpendingPlan(),
+    loadBalanceHistory(),
+    loadAccountList({ quiet: !accountsFailed.value }),
+    getLinkedItemIds().then(
+      (linked) => {
+        if (!disposed) itemIds.value = linked
+      },
+      () => {},
+    ),
+  ])
+  if (!disposed && selectedAccountId.value !== shown) await loadCards()
+}
+defineExpose({ refresh })
 
 /** Tries loading the account list again, and the cards too if that changes what's shown. */
 async function retryAccounts() {
@@ -463,13 +500,13 @@ function onAccountChange(event: Event) {
 
 async function loadBalanceHistory() {
   loadingBalanceHistory.value = true
-  balanceHistoryFailed.value = false
+  if (!balanceHistory.value) balanceHistoryFailed.value = false
   const current = startBalanceHistory()
   try {
     const history = await getBalanceHistory(daysBefore(new Date(), TREND_DAYS))
     if (current()) balanceHistory.value = history
   } catch {
-    if (current()) balanceHistoryFailed.value = true
+    if (current() && !balanceHistory.value) balanceHistoryFailed.value = true
   } finally {
     if (current()) loadingBalanceHistory.value = false
   }
@@ -507,10 +544,12 @@ function choosePeriod(period: SpendingPeriod) {
   void loadSpending()
 }
 
-async function loadSpending() {
+/** A quiet load replaces what's on screen once it answers, and leaves it alone if it fails. */
+async function loadSpending(quiet = false) {
+  quiet &&= !!spending.value && !spendingError.value
   clearTimeout(unsortedRecheck)
   unsortedRechecks = 0
-  loadingSpending.value = true
+  loadingSpending.value = !quiet
   spendingError.value = ''
   const accountId = selectedAccountId.value
   const range = periodRange(spendingPeriod.value)
@@ -525,7 +564,7 @@ async function loadSpending() {
     spending.value = summary
     loaded = true
   } catch {
-    if (current()) spendingError.value = 'We couldn’t load your spending breakdown.'
+    if (current() && !quiet) spendingError.value = 'We couldn’t load your spending breakdown.'
   } finally {
     if (current()) loadingSpending.value = false
   }
@@ -582,22 +621,24 @@ function recheckUnsorted(
   }, UNSORTED_RECHECK_MS)
 }
 
-async function loadTransactions() {
-  loadingTransactions.value = true
+async function loadTransactions(quiet = false) {
+  quiet &&= !!transactions.value.length && !transactionsError.value
+  loadingTransactions.value = !quiet
   transactionsError.value = ''
   const current = startTransactions()
   try {
     const recent = await getTransactions(RECENT_TRANSACTION_COUNT, selectedAccountId.value)
     if (current()) transactions.value = recent
   } catch {
-    if (current()) transactionsError.value = 'We couldn’t load your recent transactions.'
+    if (current() && !quiet) transactionsError.value = 'We couldn’t load your recent transactions.'
   } finally {
     if (current()) loadingTransactions.value = false
   }
 }
 
-async function loadRecurring() {
-  loadingRecurring.value = true
+async function loadRecurring(quiet = false) {
+  quiet &&= recurringLoaded.value && !recurringError.value
+  loadingRecurring.value = !quiet
   recurringError.value = ''
   answerError.value = ''
   const accountId = selectedAccountId.value
@@ -613,7 +654,7 @@ async function loadRecurring() {
     candidates.value = found
     recurringLoaded.value = true
   } catch {
-    if (current()) recurringError.value = 'We couldn’t load your recurring transactions.'
+    if (current() && !quiet) recurringError.value = 'We couldn’t load your recurring transactions.'
   } finally {
     if (current()) loadingRecurring.value = false
   }
@@ -716,35 +757,28 @@ async function openPlaidLink() {
 </script>
 
 <template>
-  <div class="app-shell">
-    <AppSidebar @changed="loadCards" />
-    <div class="home-page">
+  <div class="page">
+    <div class="home-page page-scroller">
       <main class="page-content" aria-label="Dashboard">
-        <div class="overview-heading">
-          <div class="overview-title">
-            <h1>{{ greeting }}</h1>
-          </div>
-          <div class="overview-actions">
-            <!-- Shown while loading so the header doesn't shift, but held until the linked
+        <PageHeader :title="greeting" name="Home">
+          <!-- Shown while loading so the header doesn't shift, but held until the linked
             accounts load: that load replaces the list and would drop an account linked meanwhile. -->
-            <Button
-              v-if="hasConnections || initialLoading"
-              :label="linking ? 'Connecting…' : 'Add an account'"
-              :loading="linking"
-              :disabled="linking || initialLoading"
-              :aria-busy="linking"
-              :aria-label="linking ? 'Connecting…' : 'Add an account'"
-              severity="secondary"
-              class="add-account-button"
-              @click="openPlaidLink"
-            >
-              <template #icon v-if="!linking">
-                <Plus :size="16" :stroke-width="1.75" aria-hidden="true" />
-              </template>
-            </Button>
-            <UserMenu />
-          </div>
-        </div>
+          <Button
+            v-if="hasConnections || initialLoading"
+            :label="linking ? 'Connecting…' : 'Add an account'"
+            :loading="linking"
+            :disabled="linking || initialLoading"
+            :aria-busy="linking"
+            :aria-label="linking ? 'Connecting…' : 'Add an account'"
+            severity="secondary"
+            class="add-account-button"
+            @click="openPlaidLink"
+          >
+            <template #icon v-if="!linking">
+              <Plus :size="16" :stroke-width="1.75" aria-hidden="true" />
+            </template>
+          </Button>
+        </PageHeader>
 
         <ReconnectNotice
           class="reconnect-notice"
@@ -814,7 +848,7 @@ async function openPlaidLink() {
                 </div>
                 <select
                   v-if="offersAccountChoice"
-                  class="account-select"
+                  class="account-select quiet-select"
                   aria-label="Account"
                   :value="selectedAccountId ?? ''"
                   :disabled="loadingAccounts"
@@ -992,7 +1026,7 @@ async function openPlaidLink() {
                   text
                   aria-haspopup="dialog"
                   class="view-all-button"
-                  @click="allTransactionsVisible = true"
+                  @click="openTransactions"
                 />
               </div>
               <div
@@ -1009,7 +1043,7 @@ async function openPlaidLink() {
                   label="Try again"
                   severity="secondary"
                   class="retry-button"
-                  @click="loadTransactions"
+                  @click="loadTransactions()"
                 />
               </div>
 
@@ -1090,7 +1124,7 @@ async function openPlaidLink() {
                   />
                 </div>
                 <select
-                  class="period-select"
+                  class="period-select quiet-select"
                   aria-label="Spending period"
                   :value="spendingPeriod"
                   @change="onSpendingPeriodChange($event)"
@@ -1138,7 +1172,7 @@ async function openPlaidLink() {
                   label="Try again"
                   severity="secondary"
                   class="retry-button"
-                  @click="loadSpending"
+                  @click="loadSpending()"
                 />
               </div>
 
@@ -1377,7 +1411,7 @@ async function openPlaidLink() {
                   label="Try again"
                   severity="secondary"
                   class="retry-button"
-                  @click="loadRecurring"
+                  @click="loadRecurring()"
                 />
               </div>
 
@@ -1550,19 +1584,19 @@ async function openPlaidLink() {
       v-model:visible="allTransactionsVisible"
       :account-id="selectedAccountId"
       :account-label="selectedAccountLabel"
-      @changed="loadCards"
+      @changed="loadCards()"
     />
     <RecurringDialog
       v-model:visible="allRecurringVisible"
       :start-on="recurringStartTab"
       :account-id="selectedAccountId"
       :account-label="selectedAccountLabel"
-      @changed="loadCards"
+      @changed="loadCards()"
     />
     <TransactionEditor
       v-model:visible="editorVisible"
       :transaction="editing"
-      @changed="loadCards"
+      @changed="loadCards()"
     />
 
     <SpendingPlanDialog
@@ -1574,10 +1608,8 @@ async function openPlaidLink() {
 </template>
 
 <style scoped>
-.app-shell {
-  display: flex;
-  align-items: stretch;
-  height: 100svh;
+.page-content > :deep(.page-header) {
+  margin-bottom: 1.25rem;
 }
 
 .home-page {
@@ -1600,26 +1632,9 @@ async function openPlaidLink() {
   padding: var(--app-page-padding);
 }
 
-.overview-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  min-height: var(--app-control-height);
-  margin-bottom: 1.25rem;
-}
-
 .reconnect-notice,
 .same-institution-notice {
   margin-bottom: 1.25rem;
-}
-
-.overview-actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0.75rem;
 }
 
 .plan-todo {
@@ -2109,35 +2124,6 @@ li.spending-legend-row {
 }
 
 /* What a card covers, said quietly in its corner until it's pointed at. */
-.period-select,
-.account-select {
-  max-width: 14rem;
-  appearance: none;
-  /* As wide as what's chosen rather than the longest choice, where browsers can. */
-  field-sizing: content;
-  margin-right: -0.5rem;
-  padding: 0.375rem 1.625rem 0.375rem 0.625rem;
-  color: var(--app-text-secondary);
-  text-overflow: ellipsis;
-  background-color: transparent;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%23666666' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-position: right 0.5rem center;
-  background-repeat: no-repeat;
-  border: 1px solid transparent;
-  border-radius: var(--app-radius-chip);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 120ms ease;
-}
-
-.period-select:hover,
-.account-select:hover {
-  color: var(--app-text);
-  background-color: var(--app-inset);
-}
-
 .spending-plan-prompt {
   margin: 0;
   color: var(--app-text-secondary);
@@ -2616,11 +2602,6 @@ li.spending-legend-row {
 }
 
 @media (max-width: 900px) {
-  .app-shell {
-    height: auto;
-    min-height: 100svh;
-  }
-
   .dashboard-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2650,27 +2631,10 @@ li.spending-legend-row {
     height: 8.25rem !important;
   }
 
-  /* The greeting keeps the row, with adding an account shrunk to an icon beside the avatar. */
-  .overview-heading {
-    flex-wrap: nowrap;
-  }
-
-  .overview-title {
-    min-width: 0;
-  }
-
-  .overview-actions {
-    gap: 0.5rem;
-  }
-
-  .add-account-button {
-    width: 2.5rem;
-    height: 2.5rem;
-    padding: 0;
-  }
-
-  .add-account-button :deep(.p-button-label) {
-    display: none;
+  /* Lists run the width of the page, as everywhere on phones. */
+  .transactions-card,
+  .recurring-card {
+    padding-inline: 0;
   }
 
   /* Phones show fewer; View all opens the rest. */
