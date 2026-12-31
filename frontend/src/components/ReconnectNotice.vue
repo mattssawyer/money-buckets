@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import {
@@ -29,6 +29,15 @@ watch(
 )
 
 onMounted(load)
+// The page is kept while others show, and a bank may have been fixed or broken since.
+let left = false
+onDeactivated(() => {
+  left = true
+  closePlaidLink()
+})
+onActivated(() => {
+  if (left) void load()
+})
 
 onUnmounted(() => {
   disposed = true
@@ -78,13 +87,15 @@ async function reconnect(item: PlaidItem) {
       role="status"
     >
       <div class="notice-body">
-        <p v-if="item.reconnect === 'LOGIN_REQUIRED'">
-          {{ bank(item) }} needs you to sign in again. Its accounts won’t update until you do.
-        </p>
-        <p v-else>{{ bank(item) }} will disconnect soon. Sign in again to keep it updating.</p>
-        <p v-if="failedItemId === item.item_id" class="notice-error">
-          We couldn’t reconnect {{ bank(item) }}. Try again.
-        </p>
+        <div class="notice-text">
+          <p v-if="item.reconnect === 'LOGIN_REQUIRED'">
+            {{ bank(item) }} needs you to sign in again. Its accounts won’t update until you do.
+          </p>
+          <p v-else>{{ bank(item) }} will disconnect soon. Sign in again to keep it updating.</p>
+          <p v-if="failedItemId === item.item_id" class="notice-error">
+            We couldn’t reconnect {{ bank(item) }}. Try again.
+          </p>
+        </div>
         <div>
           <Button
             :label="reconnecting === item.item_id ? 'Reconnecting…' : 'Reconnect'"
@@ -105,10 +116,23 @@ async function reconnect(item: PlaidItem) {
   gap: 0.75rem;
 }
 
+/* Text and button share a row, like Home's plan to-do, and stack where there's no room. */
 .notice-body {
-  display: grid;
-  gap: 0.75rem;
-  line-height: 1.6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  line-height: 1.5;
+}
+
+/* As far in as the cards below. */
+.reconnect-notices :deep(.p-message-content) {
+  padding: 0.75rem 1.25rem;
+}
+
+.reconnect-notices :deep(.p-message-text) {
+  flex: 1;
 }
 
 .notice-error {

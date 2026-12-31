@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { changeOver, formatChange, rangeStart } from './history'
+import { changeOver, formatChange, formatShortChange, rangeStart } from './history'
 
 const point = (date: string, value: number) => ({ date, value })
 
@@ -49,9 +49,11 @@ describe('change over a range', () => {
     const change = changeOver([point('2026-09-01', 0), point('2026-09-02', 500)])!
     expect(change.percent).toBeNull()
     expect(formatChange(change)).toBe('+$500.00')
+    expect(formatShortChange(change)).toBe('+$500.00')
   })
 
   it('shows the amount and percentage with signs', () => {
     expect(formatChange({ amount: -250.5, percent: -2.345 })).toBe('-$250.50 (-2.3%)')
+    expect(formatShortChange({ amount: -250.5, percent: -2.345 })).toBe('-2.3%')
   })
 })

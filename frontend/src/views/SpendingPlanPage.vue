@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { ArrowRight, CloudOff, Wallet } from '@lucide/vue'
+import { ArrowRight, CloudOff, Pencil, Wallet } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import Button from 'primevue/button'
-import AppSidebar from '../components/AppSidebar.vue'
+import PageHeader from '../components/PageHeader.vue'
 import SkeletonCard from '../components/SkeletonCard.vue'
-import UserMenu from '../components/UserMenu.vue'
+import SkeletonRows from '../components/SkeletonRows.vue'
 import SpendingPlanOverview from '../components/SpendingPlanOverview.vue'
 import SpendingPlanDialog from '../components/SpendingPlanDialog.vue'
 import { getSpendingPlan } from '../api/SpendingPlanService'
+import { refreshSidebar } from '../sidebar'
 import { fromSaved, type SavedPlan } from '../spendingPlan/savedPlan'
 
 type DialogMode = 'setup' | 'edit'
@@ -41,6 +42,18 @@ async function loadPlan() {
   }
 }
 
+/** Loads the plan again behind what's on screen, which stays if that fails. */
+async function refresh() {
+  if (loadError.value) return loadPlan()
+  try {
+    const saved = await getSpendingPlan()
+    savedPlan.value = saved ? fromSaved(saved) : null
+  } catch {
+    // The plan on screen is still the last answer.
+  }
+}
+defineExpose({ refresh })
+
 function openDialog(mode: DialogMode, buffer = false) {
   dialogMode.value = mode
   focusBuffer.value = buffer
@@ -50,30 +63,46 @@ function openDialog(mode: DialogMode, buffer = false) {
 function onSaved(plan: SavedPlan) {
   savedPlan.value = plan
   dialogVisible.value = false
+  void refreshSidebar()
 }
 </script>
 
 <template>
-  <div class="app-shell">
-    <AppSidebar />
-    <main class="spending-plan-page" aria-labelledby="spending-plan-heading">
-      <header class="page-heading">
-        <h1 id="spending-plan-heading">Spending Plan</h1>
-        <div class="page-actions">
-          <RouterLink to="/accounts" class="accounts-link hit-area">Tracked accounts</RouterLink>
-          <UserMenu />
-        </div>
-      </header>
+  <div class="page">
+    <main class="spending-plan-page page-scroller" aria-labelledby="spending-plan-heading">
+      <PageHeader title="Spending Plan" heading-id="spending-plan-heading">
+        <Button
+          v-if="savedPlan && !loadError"
+          label="Edit plan"
+          aria-label="Edit plan"
+          severity="secondary"
+          aria-haspopup="dialog"
+          class="edit-button"
+          @click="openDialog('edit')"
+        >
+          <template #icon>
+            <Pencil :size="16" :stroke-width="1.75" aria-hidden="true" />
+          </template>
+        </Button>
+        <RouterLink v-else-if="!loading" to="/accounts" class="accounts-link hit-area"
+          >Tracked accounts</RouterLink
+        >
+      </PageHeader>
 
-      <div v-if="loading" class="plan-loading" aria-label="Loading your spending plan">
+      <div
+        v-if="loading"
+        class="plan-loading"
+        role="status"
+        aria-label="Loading your spending plan"
+      >
         <SkeletonCard height="12rem" />
-        <SkeletonCard height="16rem" :lines="5" />
+        <SkeletonRows class="lines-loading" :rows="5" />
       </div>
 
       <section v-else-if="loadError" class="panel plan-prompt" aria-labelledby="plan-error-heading">
         <div class="plan-prompt-content">
           <div class="plan-icon" aria-hidden="true">
-            <CloudOff :size="24" :stroke-width="1.5" />
+            <CloudOff :size="24" :stroke-width="1.75" />
           </div>
           <h2 id="plan-error-heading">We couldn’t load your spending plan.</h2>
           <p>Check your connection and try again.</p>
@@ -84,7 +113,6 @@ function onSaved(plan: SavedPlan) {
       <SpendingPlanOverview
         v-else-if="savedPlan"
         :plan="savedPlan"
-        @edit="openDialog('edit')"
         @edit-buffer="openDialog('edit', true)"
         @start-over="openDialog('setup')"
       />
@@ -92,16 +120,21 @@ function onSaved(plan: SavedPlan) {
       <section v-else class="panel plan-prompt" aria-labelledby="plan-prompt-heading">
         <div class="plan-prompt-content">
           <div class="plan-icon" aria-hidden="true">
-            <Wallet :size="24" :stroke-width="1.5" />
+            <Wallet :size="24" :stroke-width="1.75" />
           </div>
           <h2 id="plan-prompt-heading">Create your spending plan</h2>
           <p>
             Decide how much of your income goes toward fixed costs, investments, and savings. The
             rest is yours to spend guilt-free.
           </p>
-          <Button label="Get started" aria-haspopup="dialog" @click="openDialog('setup')">
-            <template #icon>
-              <ArrowRight :size="16" :stroke-width="1.75" aria-hidden="true" />
+          <Button
+            label="Get started"
+            icon-pos="right"
+            aria-haspopup="dialog"
+            @click="openDialog('setup')"
+          >
+            <template #icon="{ class: iconClass }">
+              <ArrowRight :class="iconClass" :size="16" :stroke-width="1.75" aria-hidden="true" />
             </template>
           </Button>
         </div>
@@ -120,12 +153,6 @@ function onSaved(plan: SavedPlan) {
 </template>
 
 <style scoped>
-.app-shell {
-  display: flex;
-  align-items: stretch;
-  height: 100svh;
-}
-
 .spending-plan-page {
   display: flex;
   flex: 1;
@@ -133,27 +160,15 @@ function onSaved(plan: SavedPlan) {
   gap: 1.25rem;
   min-width: 0;
   min-height: 0;
-  padding: 1.25rem 1.5rem 1.5rem 0;
+  padding: var(--app-page-padding);
   overflow: auto;
-}
-
-.page-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.page-actions {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
 }
 
 .accounts-link {
   color: var(--app-text-secondary);
-  font-size: var(--text-base);
+  font-size: var(--text-sm);
   font-weight: 500;
+  text-align: right;
 }
 
 .accounts-link:hover {
@@ -163,6 +178,10 @@ function onSaved(plan: SavedPlan) {
 .plan-loading {
   display: grid;
   gap: 1.25rem;
+}
+
+.lines-loading {
+  padding: 0 1.25rem;
 }
 
 .plan-prompt {
@@ -191,9 +210,9 @@ function onSaved(plan: SavedPlan) {
 
 h2 {
   font-size: var(--text-xl);
-  font-weight: 550;
+  font-weight: 600;
   line-height: 1.25;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.015em;
 }
 
 .plan-prompt p {
@@ -210,8 +229,15 @@ h2 {
 
 @media (max-width: 640px) {
   .plan-prompt {
+    flex: none;
     min-height: 20rem;
     padding: 2rem 1.25rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .lines-loading {
+    padding: 0;
   }
 }
 </style>

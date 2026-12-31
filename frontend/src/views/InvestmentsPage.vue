@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { CloudOff, Minus, Plus, TrendingDown, TrendingUp, X } from '@lucide/vue'
-import { computed, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
+import { CloudOff, Minus, Plus, TrendingDown, TrendingUp } from '@lucide/vue'
+import { computed, onDeactivated, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
-import AppSidebar from '../components/AppSidebar.vue'
+import PageHeader from '../components/PageHeader.vue'
 import SkeletonCard from '../components/SkeletonCard.vue'
-import UserMenu from '../components/UserMenu.vue'
+import AccountTile from '../components/AccountTile.vue'
 import BalanceChart from '../components/BalanceChart.vue'
+import BalanceSparkline from '../components/BalanceSparkline.vue'
+import SkeletonRows from '../components/SkeletonRows.vue'
 import AddInvestments from '../components/AddInvestments.vue'
 import SameInstitutionNotices from '../components/SameInstitutionNotices.vue'
 import {
@@ -27,11 +29,13 @@ import {
   changeOver,
   formatChange,
   formatDay,
+  formatShortChange,
   latestValue,
   rangeStart,
   type Change,
   type Range,
 } from '../investments/history'
+import { PHONE_QUERY, useMediaQuery } from '../useMediaQuery'
 import { formatMoney } from '../money'
 import { gray } from '../palette'
 import { PLAN_COLORS } from '../spendingPlan/plan'
@@ -43,7 +47,6 @@ const NET_WORTH_COLOR = gray[900]
 type Group = 'investments' | 'bank' | 'debts'
 
 const GROUPS: { id: Group; heading: string; color: string }[] = [
-  // Borrows two bucket colors: investments keep the Investments bucket's, the bank the Fixed costs'.
   { id: 'investments', heading: 'Investment accounts', color: PLAN_COLORS.investments },
   // Blue is for fixed costs, so bank accounts are drawn in ink like net worth.
   { id: 'bank', heading: 'Bank accounts', color: gray[900] },
@@ -85,6 +88,7 @@ const GROUP_KIND: Record<Group, string> = {
   debts: 'Loan',
 }
 
+const phone = useMediaQuery(PHONE_QUERY)
 const range = ref<Range>('3M')
 const loading = ref(true)
 const loadError = ref(false)
@@ -117,11 +121,11 @@ const accountChanges = computed(() =>
 )
 
 /**
- * A card for every account that makes up net worth, as it counts toward it: a debt below zero,
- * and a shared account at the user's share. Accounts the user left out have no card; they're
- * listed under the grid to add back.
+ * A row for every account that makes up net worth, as it counts toward it: a debt below zero,
+ * and a shared account at the user's share. Accounts the user left out have no row; they're
+ * listed under the rest to add back.
  */
-const cards = computed(() =>
+const rows = computed(() =>
   (history.value?.accounts ?? []).flatMap((series) => {
     const account = accounts.value.find((candidate) => candidate.account_id === series.account_id)
     const group = account ? GROUP_OF[account.type] : undefined
@@ -132,7 +136,10 @@ const cards = computed(() =>
         id: series.account_id,
         group,
         name: accountLabel(account),
-        kind: kind(account, group),
+        shortName: account.name,
+        type: account.type,
+        subtype: account.subtype,
+        kind: kind(account, group, phone.value),
         color: GROUPS.find((candidate) => candidate.id === group)!.color,
         points,
         value: latestValue(points),
@@ -142,10 +149,10 @@ const cards = computed(() =>
   }),
 )
 
-const cardGroups = computed(() =>
+const accountGroups = computed(() =>
   GROUPS.map((group) => ({
     ...group,
-    cards: cards.value.filter((card) => card.group === group.id),
+    rows: rows.value.filter((row) => row.group === group.id),
   })),
 )
 
@@ -160,8 +167,8 @@ const leftOut = computed(() =>
     })),
 )
 
-// An account that's since been dropped or left out of net worth has no card to focus.
-const focused = computed(() => cards.value.find((card) => card.id === focusedId.value))
+// An account that's since been dropped or left out of net worth has no row to focus.
+const focused = computed(() => rows.value.find((row) => row.id === focusedId.value))
 
 /** What the big chart shows: net worth, or the account in focus. */
 const shown = computed(() =>
@@ -192,22 +199,31 @@ function towardNetWorth(points: BalancePoint[], account: PlaidAccount, group: Gr
   }))
 }
 
-function kind(account: PlaidAccount, group: Group) {
+/** A phone's rows have no room for the last digits beside the name, so they go here. */
+function kind(account: PlaidAccount, group: Group, withMask = false) {
   const subtype = account.subtype
   const label = subtype
     ? (SUBTYPE_LABELS[subtype] ?? subtype.charAt(0).toUpperCase() + subtype.slice(1))
     : GROUP_KIND[group]
-  return account.share_percent < 100 ? `${label} · Your ${account.share_percent}%` : label
+  // An account often carries its kind as its name ("Roth IRA"), which is already on the line above.
+  const labelWithMask = label === account.name ? `••${account.mask}` : `${label} ••${account.mask}`
+  return [
+    withMask && account.mask ? labelWithMask : label,
+    account.share_percent < 100 ? `Your\u00a0${account.share_percent}%` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 /** Puts an account on the big chart, or with the one already there, goes back to net worth. */
 function focus(id: string) {
   focusedId.value = focusedId.value === id ? undefined : id
-  // The big chart may be scrolled out of view above the cards.
+  // The big chart may be scrolled out of view above the rows.
   if (focusedId.value) figure.value?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
 }
 
 onMounted(() => load())
+onDeactivated(closePlaidLink)
 onUnmounted(() => {
   disposed = true
   closePlaidLink()
@@ -233,6 +249,29 @@ async function load({ inPlace = false } = {}) {
     if (!disposed) loading.value = false
   }
 }
+
+/** Loads everything again behind what's on screen, which stays if that fails. */
+async function refresh() {
+  if (loading.value) return
+  if (loadError.value) return load()
+  const request = ++latestHistoryRequest
+  historyLoading.value = false
+  try {
+    const [linked, stored, balances] = await Promise.all([
+      getLinkedItems(),
+      getAccounts(),
+      getBalanceHistory(rangeStart(range.value, new Date())),
+    ])
+    // A range picked or an account left out meanwhile is newer than this.
+    if (disposed || request !== latestHistoryRequest) return
+    items.value = linked
+    accounts.value = stored
+    history.value = balances
+  } catch {
+    // What's on screen is still the last answer.
+  }
+}
+defineExpose({ refresh })
 
 function selectRange(next: Range) {
   if (next === range.value) return
@@ -262,7 +301,7 @@ async function reloadHistory() {
 
 /**
  * Leaves an account out of net worth, or adds it back: the same choice as on the Accounts page.
- * Its card goes or comes back at once, and net worth is worked out again without it.
+ * Its row goes or comes back at once, and net worth is worked out again without it.
  */
 async function countInNetWorth(accountId: string, counts: boolean) {
   const account = accounts.value.find((candidate) => candidate.account_id === accountId)
@@ -332,75 +371,105 @@ function changeClass(change: Change) {
 </script>
 
 <template>
-  <div class="app-shell">
-    <AppSidebar />
-    <main class="investments-page" aria-labelledby="investments-heading">
-      <header class="page-heading">
-        <h1 id="investments-heading">Investments</h1>
-        <div class="heading-actions">
-          <Button
-            v-if="items.length || loadError"
-            :label="linking ? 'Connecting…' : 'Link investment account'"
-            :aria-label="linking ? 'Connecting…' : 'Link investment account'"
-            :loading="linking"
-            :disabled="linking"
-            class="link-button"
-            @click="linkInvestmentAccount"
-          >
-            <template #icon v-if="!linking">
-              <Plus :size="16" :stroke-width="1.75" aria-hidden="true" />
-            </template>
-          </Button>
-          <UserMenu />
-        </div>
-      </header>
+  <main class="investments-page page-scroller" aria-labelledby="investments-heading">
+    <PageHeader title="Investments" heading-id="investments-heading">
+      <Button
+        v-if="items.length || loadError"
+        :label="linking ? 'Connecting…' : 'Link investment account'"
+        :aria-label="linking ? 'Connecting…' : 'Link investment account'"
+        :loading="linking"
+        :disabled="linking"
+        class="link-button"
+        @click="linkInvestmentAccount"
+      >
+        <template #icon v-if="!linking">
+          <Plus :size="16" :stroke-width="1.75" aria-hidden="true" />
+        </template>
+      </Button>
+    </PageHeader>
 
-      <SameInstitutionNotices
-        :items="sameInstitution"
-        @removed="onOlderRemoved"
-        @dismiss="forgetOlder"
-      />
-      <Message v-if="linkError" severity="error">{{ linkError }}</Message>
+    <SameInstitutionNotices
+      :items="sameInstitution"
+      @removed="onOlderRemoved"
+      @dismiss="forgetOlder"
+    />
+    <Message v-if="linkError" severity="error">{{ linkError }}</Message>
 
-      <div v-if="loading" class="page-loading" aria-label="Loading your investments">
-        <SkeletonCard height="22rem" :lines="2" />
-        <div class="account-grid">
-          <SkeletonCard height="14rem" />
-          <SkeletonCard height="14rem" />
-        </div>
+    <div v-if="loading" class="page-loading" role="status" aria-label="Loading your investments">
+      <SkeletonCard height="22rem" :lines="2" />
+      <div class="account-columns">
+        <div class="accounts-section"><SkeletonRows :rows="3" /></div>
+        <div class="accounts-section"><SkeletonRows :rows="3" /></div>
       </div>
+    </div>
 
-      <section v-else-if="loadError" class="panel prompt" aria-labelledby="load-error-heading">
-        <div class="prompt-content">
-          <div class="prompt-icon" aria-hidden="true">
-            <CloudOff :size="24" :stroke-width="1.5" />
-          </div>
-          <h2 id="load-error-heading">We couldn’t load your investments.</h2>
-          <p>Check your connection and try again.</p>
-          <Button label="Try again" severity="secondary" @click="load()" />
+    <section v-else-if="loadError" class="panel prompt" aria-labelledby="load-error-heading">
+      <div class="prompt-content">
+        <div class="prompt-icon" aria-hidden="true">
+          <CloudOff :size="24" :stroke-width="1.75" />
         </div>
-      </section>
+        <h2 id="load-error-heading">We couldn’t load your investments.</h2>
+        <p>Check your connection and try again.</p>
+        <Button label="Try again" severity="secondary" @click="load()" />
+      </div>
+    </section>
 
-      <section v-else-if="!items.length" class="panel prompt" aria-labelledby="empty-heading">
-        <div class="prompt-content">
-          <div class="prompt-icon" aria-hidden="true">
-            <TrendingUp :size="24" :stroke-width="1.5" />
+    <section v-else-if="!items.length" class="panel prompt" aria-labelledby="empty-heading">
+      <div class="prompt-content">
+        <div class="prompt-icon" aria-hidden="true">
+          <TrendingUp :size="24" :stroke-width="1.75" />
+        </div>
+        <h2 id="empty-heading">Track your investments</h2>
+        <p>
+          Link an IRA, 401(k) or brokerage account to follow its balance, alongside your net worth
+          across everything you’ve connected.
+        </p>
+        <Button
+          :label="linking ? 'Connecting…' : 'Link investment account'"
+          :loading="linking"
+          :disabled="linking"
+          @click="linkInvestmentAccount"
+        />
+      </div>
+    </section>
+
+    <template v-else>
+      <section
+        ref="figure"
+        class="panel net-worth"
+        :class="{ refreshing: historyLoading }"
+        aria-labelledby="net-worth-heading"
+      >
+        <div class="figure-heading">
+          <div class="figure-title">
+            <h2 id="net-worth-heading" class="figure-label">
+              {{ shown.label }}
+              <span v-if="shown.detail" class="figure-detail">· {{ shown.detail }}</span>
+            </h2>
+            <Button
+              v-if="focused"
+              label="Back to net worth"
+              size="small"
+              severity="secondary"
+              text
+              class="figure-back"
+              @click="focusedId = undefined"
+            />
           </div>
-          <h2 id="empty-heading">Track your investments</h2>
-          <p>
-            Link an IRA, 401(k) or brokerage account to follow its balance, alongside your net worth
-            across everything you’ve connected.
+          <p v-if="shown.value != null" class="hero-figure">{{ formatMoney(shown.value) }}</p>
+          <p v-if="shown.change" class="change">
+            <component
+              :is="changeIcon(shown.change)"
+              :size="16"
+              :stroke-width="1.75"
+              :class="changeClass(shown.change)"
+              aria-hidden="true"
+            />
+            {{ formatChange(shown.change) }}
+            <span class="change-range">{{ range === 'All' ? 'all time' : range }}</span>
           </p>
-          <Button
-            :label="linking ? 'Connecting…' : 'Link investment account'"
-            :loading="linking"
-            :disabled="linking"
-            @click="linkInvestmentAccount"
-          />
         </div>
-      </section>
 
-      <template v-else>
         <div class="range-row">
           <div class="range-picker" role="radiogroup" aria-label="Time range">
             <button
@@ -420,151 +489,109 @@ function changeClass(change: Change) {
           </Message>
         </div>
 
-        <section
-          ref="figure"
-          class="panel net-worth"
-          :class="{ refreshing: historyLoading }"
-          aria-labelledby="net-worth-heading"
-        >
-          <div class="figure-heading">
-            <div class="figure-title">
-              <h2 id="net-worth-heading" class="figure-label">
-                {{ shown.label }}
-                <span v-if="shown.detail" class="figure-detail">· {{ shown.detail }}</span>
-              </h2>
-              <Button
-                v-if="focused"
-                label="Back to net worth"
-                size="small"
-                severity="secondary"
-                text
-                class="figure-back"
-                @click="focusedId = undefined"
-              />
-            </div>
-            <p v-if="shown.value != null" class="hero-figure">{{ formatMoney(shown.value) }}</p>
-            <p v-if="shown.change" class="change">
-              <component
-                :is="changeIcon(shown.change)"
-                :size="16"
-                :stroke-width="1.75"
-                :class="changeClass(shown.change)"
-                aria-hidden="true"
-              />
-              {{ formatChange(shown.change) }}
-              <span class="change-range">{{ range === 'All' ? 'all time' : range }}</span>
-            </p>
-          </div>
-
-          <!-- One day of history still draws, as a flat line at that day's value, at a smaller size
+        <!-- One day of history still draws, as a flat line at that day's value, at a smaller size
           until there's a trend to show. -->
-          <BalanceChart
-            v-if="shown.points.length"
-            :points="shown.points"
-            :label="shown.label"
-            :color="shown.color"
-            :height="shown.points.length > 1 ? '16rem' : '8rem'"
-            :added="focused ? undefined : history?.accounts_added"
-            :dropped="focused ? undefined : history?.accounts_dropped"
-          />
-          <p v-else class="history-note">
-            Your first balances are recorded the next time your accounts sync.
+        <BalanceChart
+          v-if="shown.points.length"
+          :points="shown.points"
+          :label="shown.label"
+          :color="shown.color"
+          :height="shown.points.length > 1 ? '16rem' : '8rem'"
+          :added="focused ? undefined : history?.accounts_added"
+          :dropped="focused ? undefined : history?.accounts_dropped"
+        />
+        <p v-else class="history-note">
+          Your first balances are recorded the next time your accounts sync.
+        </p>
+
+        <Button
+          v-if="focused"
+          label="Leave out of net worth"
+          size="small"
+          severity="secondary"
+          class="leave-out-button"
+          :disabled="savingId !== undefined"
+          @click="countInNetWorth(focused.id, false)"
+        />
+        <template v-else>
+          <ul
+            v-if="accountChanges.length"
+            class="account-changes"
+            aria-label="Accounts added and removed"
+          >
+            <li v-for="change in accountChanges" :key="`${change.verb}-${change.account_id}`">
+              {{ formatDay(change.date, true) }} · {{ change.name }} {{ change.verb }}
+            </li>
+          </ul>
+          <p v-if="leftOutCount" class="footnote">
+            Net worth leaves out {{ leftOutCount }}
+            {{ leftOutCount === 1 ? 'account that isn’t' : 'accounts that aren’t' }} in US dollars.
           </p>
+        </template>
+      </section>
 
-          <template v-if="!focused">
-            <ul
-              v-if="accountChanges.length"
-              class="account-changes"
-              aria-label="Accounts added and removed"
-            >
-              <li v-for="change in accountChanges" :key="`${change.verb}-${change.account_id}`">
-                {{ formatDay(change.date, true) }} · {{ change.name }} {{ change.verb }}
-              </li>
-            </ul>
-            <p v-if="leftOutCount" class="footnote">
-              Net worth leaves out {{ leftOutCount }}
-              {{ leftOutCount === 1 ? 'account that isn’t' : 'accounts that aren’t' }} in US
-              dollars.
-            </p>
-          </template>
-        </section>
+      <Message v-if="leaveOutError" severity="error">{{ leaveOutError }}</Message>
 
-        <Message v-if="leaveOutError" severity="error">{{ leaveOutError }}</Message>
-
-        <template v-for="group in cardGroups" :key="group.id">
+      <div class="account-columns">
+        <template v-for="group in accountGroups" :key="group.id">
           <section
-            v-if="group.cards.length || group.id === 'investments'"
+            v-if="group.rows.length || group.id === 'investments'"
             class="accounts-section"
             :aria-labelledby="`accounts-heading-${group.id}`"
           >
             <h2 :id="`accounts-heading-${group.id}`" class="section-heading">
               {{ group.heading }}
             </h2>
-            <div v-if="group.cards.length" class="account-grid">
-              <article
-                v-for="card in group.cards"
-                :key="card.id"
-                class="panel account-card"
+            <ul v-if="group.rows.length" class="account-rows">
+              <li
+                v-for="row in group.rows"
+                :key="row.id"
+                class="account-row"
                 :class="{
                   refreshing: historyLoading,
-                  'account-card-focused': focusedId === card.id,
+                  'account-row-focused': focusedId === row.id,
                 }"
-                :aria-label="card.name"
-                @click="focus(card.id)"
+                :aria-label="row.name"
+                @click="focus(row.id)"
               >
-                <button
-                  type="button"
-                  class="account-leave-out hit-area"
-                  :disabled="savingId !== undefined"
-                  :aria-label="`Leave ${card.name} out of net worth`"
-                  title="Leave out of net worth"
-                  @click.stop="countInNetWorth(card.id, false)"
-                >
-                  <X :size="14" :stroke-width="1.75" aria-hidden="true" />
-                </button>
-                <div class="account-card-heading">
-                  <div>
-                    <h3>
-                      <!-- The whole card takes the click; the name is what a keyboard reaches. -->
-                      <button
-                        type="button"
-                        class="account-focus"
-                        :aria-pressed="focusedId === card.id"
-                        :aria-label="`Show ${card.name} on the big chart`"
-                        @click.stop="focus(card.id)"
-                      >
-                        {{ card.name }}
-                      </button>
-                    </h3>
-                    <p class="account-kind">{{ card.kind }}</p>
-                  </div>
-                  <div class="account-figures">
-                    <p v-if="card.value != null" class="account-value">
-                      {{ formatMoney(card.value) }}
-                    </p>
-                    <p v-if="card.change" class="change small">
-                      <component
-                        :is="changeIcon(card.change)"
-                        :size="14"
-                        :stroke-width="1.75"
-                        :class="changeClass(card.change)"
-                        aria-hidden="true"
-                      />
-                      {{ formatChange(card.change) }}
-                    </p>
-                  </div>
-                </div>
-                <BalanceChart
-                  v-if="card.points.length"
-                  :points="card.points"
-                  :label="card.name"
-                  :color="card.color"
-                  :height="card.points.length > 1 ? '9rem' : '5rem'"
-                  :y-ticks="3"
+                <AccountTile :type="row.type" :subtype="row.subtype" />
+                <span class="account-text">
+                  <!-- The whole row takes the click; the name is what a keyboard reaches. -->
+                  <button
+                    type="button"
+                    class="account-focus"
+                    :aria-pressed="focusedId === row.id"
+                    :aria-label="`Show ${row.name} on the big chart`"
+                    @click.stop="focus(row.id)"
+                  >
+                    {{ phone ? row.shortName : row.name }}
+                  </button>
+                  <span class="account-kind">{{ row.kind }}</span>
+                </span>
+                <BalanceSparkline
+                  v-if="row.points.length"
+                  class="account-trend"
+                  :points="row.points"
+                  :color="row.color"
                 />
-                <p v-else class="history-note">No balance recorded yet.</p>
-              </article>
-            </div>
+                <span class="account-figures">
+                  <span v-if="row.value != null" class="account-value">
+                    {{ formatMoney(row.value) }}
+                  </span>
+                  <span v-else class="account-kind">No balance yet</span>
+                  <span v-if="row.change" class="change small">
+                    <component
+                      :is="changeIcon(row.change)"
+                      :size="14"
+                      :stroke-width="1.75"
+                      :class="changeClass(row.change)"
+                      aria-hidden="true"
+                    />
+                    {{ phone ? formatShortChange(row.change) : formatChange(row.change) }}
+                  </span>
+                </span>
+              </li>
+            </ul>
             <div v-else class="panel prompt compact">
               <div class="prompt-content">
                 <h3>No investment accounts yet</h3>
@@ -575,41 +602,35 @@ function changeClass(change: Change) {
             </div>
           </section>
         </template>
+      </div>
 
-        <section v-if="leftOut.length" class="left-out" aria-labelledby="left-out-heading">
-          <h2 id="left-out-heading" class="section-heading">Left out of net worth</h2>
-          <ul class="left-out-list">
-            <li v-for="account in leftOut" :key="account.id" class="left-out-row">
-              <span class="left-out-name">
-                {{ account.name }}
-                <span class="left-out-kind">· {{ account.kind }}</span>
-              </span>
-              <Button
-                label="Add back"
-                size="small"
-                severity="secondary"
-                outlined
-                :disabled="savingId !== undefined"
-                :aria-label="`Add ${account.name} back to net worth`"
-                @click="countInNetWorth(account.id, true)"
-              />
-            </li>
-          </ul>
-        </section>
+      <section v-if="leftOut.length" class="left-out" aria-labelledby="left-out-heading">
+        <h2 id="left-out-heading" class="section-heading">Left out of net worth</h2>
+        <ul class="left-out-list">
+          <li v-for="account in leftOut" :key="account.id" class="left-out-row">
+            <span class="left-out-name">
+              {{ account.name }}
+              <span class="left-out-kind">· {{ account.kind }}</span>
+            </span>
+            <Button
+              label="Add back"
+              size="small"
+              severity="secondary"
+              outlined
+              :disabled="savingId !== undefined"
+              :aria-label="`Add ${account.name} back to net worth`"
+              @click="countInNetWorth(account.id, true)"
+            />
+          </li>
+        </ul>
+      </section>
 
-        <AddInvestments :items="items" @added="load({ inPlace: true })" />
-      </template>
-    </main>
-  </div>
+      <AddInvestments :items="items" @added="load({ inPlace: true })" />
+    </template>
+  </main>
 </template>
 
 <style scoped>
-.app-shell {
-  display: flex;
-  align-items: stretch;
-  height: 100svh;
-}
-
 .investments-page {
   display: flex;
   flex: 1;
@@ -617,21 +638,8 @@ function changeClass(change: Change) {
   gap: 1.25rem;
   min-width: 0;
   min-height: 0;
-  padding: 1.25rem 1.5rem 1.5rem 0;
+  padding: var(--app-page-padding);
   overflow: auto;
-}
-
-.page-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.heading-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
 }
 
 .page-loading {
@@ -669,9 +677,9 @@ function changeClass(change: Change) {
 
 .prompt h2 {
   font-size: var(--text-xl);
-  font-weight: 550;
+  font-weight: 600;
   line-height: 1.25;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.015em;
 }
 
 .prompt h3 {
@@ -700,8 +708,7 @@ function changeClass(change: Change) {
   display: inline-flex;
   gap: 0.125rem;
   padding: 0.1875rem;
-  /* It sits on the page, not a card, so it takes the darker grey to stand out from it. */
-  background: var(--app-inset-hover);
+  background: var(--app-inset);
   border-radius: var(--app-radius-control);
 }
 
@@ -713,7 +720,8 @@ function changeClass(change: Change) {
   font-weight: 500;
   background: transparent;
   border: 0;
-  border-radius: var(--app-radius-chip);
+  /* Inside the control by its padding, so its corners are that much tighter. */
+  border-radius: calc(var(--app-radius-control) - 0.1875rem);
   cursor: pointer;
 }
 
@@ -730,7 +738,7 @@ function changeClass(change: Change) {
 .net-worth {
   display: grid;
   gap: 1.25rem;
-  padding: 1.25rem 1.5rem 1.5rem;
+  padding: 1.125rem 1.25rem 1.25rem;
 }
 
 .refreshing {
@@ -743,7 +751,7 @@ function changeClass(change: Change) {
   font-size: var(--text-md);
   font-weight: 600;
   line-height: 1.3;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
 }
 
 .figure-title {
@@ -767,10 +775,9 @@ function changeClass(change: Change) {
 .hero-figure {
   margin-top: 0.25rem;
   font-size: var(--text-4xl);
-  font-weight: 550;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
-  letter-spacing: -0.025em;
 }
 
 .change {
@@ -793,7 +800,7 @@ function changeClass(change: Change) {
 }
 
 .change .down {
-  color: var(--app-danger);
+  color: var(--app-text);
 }
 
 .change .flat {
@@ -808,7 +815,7 @@ function changeClass(change: Change) {
   padding: 2.5rem 1rem;
   color: var(--app-text-secondary);
   text-align: center;
-  background: var(--app-canvas);
+  background: var(--app-inset);
   border-radius: var(--app-radius-control);
 }
 
@@ -827,81 +834,90 @@ function changeClass(change: Change) {
   font-size: var(--text-sm);
 }
 
-.accounts-section {
+/* Lists sit on the page under a ruled heading, in line with the text in the card above. */
+.account-columns {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: 1.75rem 1.25rem;
+  align-items: start;
+  margin-top: 0.5rem;
+}
+
+.accounts-section,
+.left-out {
+  padding: 0 1.25rem;
+}
+
+.accounts-section > .section-heading {
+  padding-bottom: 0.625rem;
+  border-bottom: 1px solid var(--app-divider);
+}
+
+.accounts-section > .prompt {
+  margin-top: 0.75rem;
+}
+
+.account-rows {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A row puts its account on the big chart. The highlight reaches past the text. */
+.account-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 5rem 10.5rem;
+  align-items: center;
   gap: 0.75rem;
-}
-
-.account-grid {
-  display: grid;
-  /* Fit, not fill: a short section's cards widen to fill the row instead of leaving empty slots. */
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
-  gap: 1.25rem;
-}
-
-.account-card {
-  display: grid;
-  /* Extra height goes above the chart, so charts in a row line up even when a name wraps. */
-  grid-template-rows: 1fr auto;
-  gap: 1rem;
-  padding: 1.125rem 1.25rem 1.25rem;
-}
-
-/* A card puts its account on the big chart, so it's a control: it lifts on hover and keeps a ring while in focus. */
-.account-card {
+  min-height: 3.5rem;
+  margin: 0 -0.75rem;
+  padding: 0.5rem 0.75rem;
   cursor: pointer;
-  transition: box-shadow 150ms ease;
+  border-radius: var(--app-radius-control);
+  transition: background-color 120ms ease;
 }
 
-.account-card:hover {
-  box-shadow: var(--app-shadow-border-sm);
-}
-
-/* Drawn inside the card's edge: the page scrolls, so anything outside the first column is cut off by the sidebar. */
-.account-card-focused,
-.account-card-focused:hover {
-  box-shadow:
-    var(--app-shadow-sm),
-    inset 0 0 0 1.5px var(--app-text);
-}
-
-/* Tucked into the corner and shown when the card is pointed at, so the grid stays quiet. */
-.account-card {
-  position: relative;
-}
-
-.account-leave-out {
-  position: absolute;
-  top: 0.3rem;
-  right: 0.3rem;
-  display: grid;
-  width: 1.4rem;
-  height: 1.4rem;
-  place-items: center;
-  color: var(--app-text-secondary);
-  background: transparent;
-  border: 0;
-  border-radius: 50%;
-  opacity: 0;
-  transition: opacity 120ms ease;
-  cursor: pointer;
-}
-
-.account-card:hover .account-leave-out,
-.account-leave-out:focus-visible {
-  opacity: 1;
-}
-
-.account-leave-out:hover {
-  color: var(--app-text);
+.account-row:hover,
+.account-row:active {
   background: var(--app-inset);
 }
 
-/* Nothing to point with on a touch screen, so it's always there. */
-@media (hover: none) {
-  .account-leave-out {
-    opacity: 1;
+.account-row-focused,
+.account-row-focused:hover {
+  background: var(--app-inset-hover);
+}
+
+.account-text,
+.account-figures {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.account-trend {
+  width: 100%;
+  height: 1.5rem;
+}
+
+/* Beside the figure where there's room, and under the chart on a phone. */
+@media (min-width: 641px) {
+  .net-worth {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
+
+  .net-worth > :not(.figure-heading, .range-row) {
+    grid-column: 1 / -1;
+  }
+
+  .net-worth > .range-row {
+    flex-direction: column;
+    align-items: flex-end;
+    align-self: start;
+  }
+}
+
+.leave-out-button {
+  justify-self: start;
 }
 
 .left-out {
@@ -942,6 +958,7 @@ function changeClass(change: Change) {
   background: none;
   border: 0;
   font: inherit;
+  font-weight: 500;
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
@@ -953,27 +970,7 @@ function changeClass(change: Change) {
   border-radius: var(--app-radius-chip);
 }
 
-.account-card .history-note {
-  padding: 2rem 1rem;
-}
-
-.account-card-heading {
-  /* Clear of the corner button. */
-  padding-right: 0.75rem;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.account-card h3 {
-  font-size: var(--text-md);
-  font-weight: 550;
-  overflow-wrap: anywhere;
-}
-
 .account-kind {
-  margin-top: 0.125rem;
   color: var(--app-text-secondary);
   font-size: var(--text-sm);
 }
@@ -983,9 +980,8 @@ function changeClass(change: Change) {
 }
 
 .account-value {
-  font-size: var(--text-lg);
   font-weight: 550;
-  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -996,38 +992,41 @@ function changeClass(change: Change) {
 }
 
 @media (max-width: 640px) {
-  /* Phones stack one card per row, so the small charts are shorter to keep the list scannable. */
-  .account-card :deep(.balance-chart) {
-    height: 6.5rem !important;
+  /* The range goes under the chart, as wide as it, where a thumb reaches. */
+  .net-worth > .range-row {
+    order: 1;
   }
 
-  .page-heading {
-    flex-wrap: wrap;
+  .range-picker {
+    display: flex;
+    width: 100%;
   }
 
-  /* Linking shrinks to an icon beside the avatar, as on Home. */
-  .heading-actions {
-    gap: 0.5rem;
+  .range-option {
+    flex: 1;
+    min-width: 0;
   }
 
-  .link-button {
-    width: 2rem;
-    height: 2rem;
-    padding: 0;
-    border-radius: 50%;
-  }
-
-  .link-button :deep(.p-button-label) {
-    display: none;
-  }
-
-  .net-worth {
-    padding: 1.125rem 1rem 1.25rem;
+  .account-row {
+    grid-template-columns: auto minmax(0, 1fr) 3.5rem 5.25rem;
   }
 
   .prompt {
     min-height: 20rem;
     padding: 2rem 1.25rem;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Lists run the width of the page, which leaves names the room they need. */
+  .accounts-section,
+  .left-out {
+    padding: 0;
+  }
+
+  .account-row {
+    margin: 0 -0.5rem;
+    padding: 0.5rem;
   }
 }
 </style>

@@ -127,7 +127,7 @@ afterEach(() => {
 })
 
 describe('investments page', () => {
-  it('shows net worth, its change over the range, and a chart for each investment account', async () => {
+  it('shows net worth, its change over the range, and a trend for each investment account', async () => {
     const wrapper = mountPage()
     await flushPromises()
 
@@ -139,7 +139,7 @@ describe('investments page', () => {
     const card = wrapper.get('[aria-label="Roth IRA ••4321"]')
     expect(card.text()).toContain('Roth IRA')
     expect(card.text()).toContain('$41,000.00')
-    expect(card.get('.chart-stub').text()).toBe('2 days')
+    expect(card.get('.sparkline polyline').attributes('points')).toBe('0,100 100,0')
   })
 
   it('refetches every chart when you pick another range', async () => {
@@ -186,7 +186,9 @@ describe('investments page', () => {
 
     expect(wrapper.get('.hero-figure').text()).toBe('$45,000.00')
     expect(wrapper.get('.net-worth .chart-stub').text()).toBe('1 days')
-    expect(wrapper.get('[aria-label="Roth IRA ••4321"] .chart-stub').text()).toBe('1 days')
+    expect(
+      wrapper.get('[aria-label="Roth IRA ••4321"] .sparkline polyline').attributes('points'),
+    ).toBe('0,50 100,50')
     expect(wrapper.text()).not.toContain('History starts today')
   })
 
@@ -244,7 +246,7 @@ describe('investments page', () => {
     expect(wrapper.get('[aria-label="Checking ••8889"]').text()).toContain('$5,000.00')
     // A shared account counts at your share, and a debt below zero.
     const shared = wrapper.get('[aria-label="Joint ••1111"]')
-    expect(shared.text()).toContain('Checking · Your 50%')
+    expect(shared.text()).toContain('Checking · Your\u00a050%')
     expect(shared.text()).toContain('$1,500.00')
     expect(wrapper.get('[aria-label="Visa ••2222"]').text()).toContain('Credit card')
     expect(wrapper.get('[aria-label="Visa ••2222"]').text()).toContain('-$400.00')
@@ -252,7 +254,7 @@ describe('investments page', () => {
     expect(wrapper.get('.left-out').text()).toContain('Old savings ••3333 · Checking')
   })
 
-  it('leaves an account out of net worth from its card, and adds it back', async () => {
+  it('leaves the account on the big chart out of net worth, and adds it back', async () => {
     const wrapper = mountPage()
     await flushPromises()
     vi.mocked(updateAccountTracking).mockImplementation(async (_id, tracking) => ({
@@ -266,9 +268,7 @@ describe('investments page', () => {
     // In focus when it's left out, so the big chart has to let go of it.
     await wrapper.get('[aria-label="Roth IRA ••4321"]').trigger('click')
 
-    await wrapper
-      .get('button[aria-label="Leave Roth IRA ••4321 out of net worth"]')
-      .trigger('click')
+    await button(wrapper, 'Leave out of net worth').trigger('click')
     await flushPromises()
 
     expect(updateAccountTracking).toHaveBeenCalledWith('ira', {
@@ -293,21 +293,20 @@ describe('investments page', () => {
     expect(wrapper.find('.left-out').exists()).toBe(false)
   })
 
-  it('keeps the card and says so when leaving an account out fails', async () => {
+  it('keeps the account and says so when leaving an account out fails', async () => {
     vi.mocked(updateAccountTracking).mockRejectedValue(new Error('offline'))
     const wrapper = mountPage()
     await flushPromises()
 
-    await wrapper
-      .get('button[aria-label="Leave Roth IRA ••4321 out of net worth"]')
-      .trigger('click')
+    await wrapper.get('[aria-label="Roth IRA ••4321"]').trigger('click')
+    await button(wrapper, 'Leave out of net worth').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('We couldn’t leave out Roth IRA ••4321. Please try again.')
     expect(wrapper.find('[aria-label="Roth IRA ••4321"]').exists()).toBe(true)
   })
 
-  it('puts an account on the big chart when you pick its card, and goes back to net worth', async () => {
+  it('puts an account on the big chart when you pick its row, and goes back to net worth', async () => {
     const wrapper = mountPage()
     await flushPromises()
     const figure = wrapper.get('.net-worth')
@@ -320,16 +319,14 @@ describe('investments page', () => {
     expect(figure.get('.chart-stub').text()).toBe('2 days')
     // Accounts joining and leaving are net worth's story, not one account's.
     expect(figure.text()).not.toContain('Roth IRA added')
-    expect(wrapper.get('[aria-label="Roth IRA ••4321"]').classes()).toContain(
-      'account-card-focused',
-    )
+    expect(wrapper.get('[aria-label="Roth IRA ••4321"]').classes()).toContain('account-row-focused')
 
     await button(wrapper, 'Back to net worth').trigger('click')
 
     expect(figure.get('h2').text()).toBe('Net worth')
     expect(figure.get('.hero-figure').text()).toBe('$45,000.00')
 
-    // Clicking anywhere on the card works too, and again lets go of it.
+    // Clicking anywhere on the row works too, and again lets go of it.
     await wrapper.get('[aria-label="Roth IRA ••4321"]').trigger('click')
     expect(figure.get('.hero-figure').text()).toBe('$41,000.00')
     await wrapper.get('[aria-label="Roth IRA ••4321"]').trigger('click')

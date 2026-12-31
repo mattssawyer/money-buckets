@@ -3,10 +3,9 @@ import { isAxiosError } from 'axios'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import Button from 'primevue/button'
-import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
-import AppSidebar from '../components/AppSidebar.vue'
-import UserMenu from '../components/UserMenu.vue'
+import AppDialog from '../components/AppDialog.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { deleteCurrentUser } from '../api/UserService'
 import { useAuth } from '../auth'
 
@@ -48,13 +47,9 @@ async function deleteAccount() {
 </script>
 
 <template>
-  <div class="app-shell">
-    <AppSidebar />
-    <main class="settings-page" aria-labelledby="settings-heading">
-      <header class="page-heading">
-        <h1 id="settings-heading">Settings</h1>
-        <UserMenu />
-      </header>
+  <div class="page">
+    <main class="settings-page page-scroller" aria-labelledby="settings-heading">
+      <PageHeader title="Settings" heading-id="settings-heading" back />
 
       <section class="panel settings-card" aria-labelledby="account-heading">
         <h2 id="account-heading" class="card-title">Your account</h2>
@@ -89,14 +84,16 @@ async function deleteAccount() {
       </nav>
     </main>
 
-    <Dialog
+    <AppDialog
       v-model:visible="dialogVisible"
-      modal
-      header="Delete your account?"
+      aria-labelledby="delete-title"
       :closable="!deleting"
-      :draggable="false"
+      :dismissable-mask="false"
       :style="{ width: 'min(28rem, calc(100vw - 2rem))' }"
     >
+      <template #header>
+        <h2 id="delete-title" class="p-dialog-title">Delete your account?</h2>
+      </template>
       <form class="delete-form" @submit.prevent="deleteAccount">
         <p>
           Your banks will be disconnected, and your accounts, transactions, spending plan and
@@ -127,17 +124,11 @@ async function deleteAccount() {
           />
         </div>
       </form>
-    </Dialog>
+    </AppDialog>
   </div>
 </template>
 
 <style scoped>
-.app-shell {
-  display: flex;
-  align-items: stretch;
-  height: 100svh;
-}
-
 .settings-page {
   display: flex;
   flex: 1;
@@ -145,20 +136,13 @@ async function deleteAccount() {
   gap: 1.25rem;
   min-width: 0;
   min-height: 0;
-  padding: 1.25rem 1.5rem 1.5rem 0;
+  padding: var(--app-page-padding);
   overflow: auto;
-}
-
-.page-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
 }
 
 .settings-card {
   width: min(100%, 40rem);
-  padding: 1rem 1.25rem 0.25rem;
+  padding: 1.125rem 1.25rem 0.25rem;
 }
 
 .card-title {
@@ -199,7 +183,6 @@ async function deleteAccount() {
 .legal-links {
   display: flex;
   gap: 1.25rem;
-  padding: 0 0.25rem;
   font-size: var(--text-sm);
 }
 

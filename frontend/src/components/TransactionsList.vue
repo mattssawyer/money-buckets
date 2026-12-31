@@ -1,0 +1,557 @@
+<script setup lang="ts">
+import { nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+import Button from 'primevue/button'
+import Column from 'primevue/column'
+import DataTable, { type DataTablePageEvent } from 'primevue/datatable'
+import Message from 'primevue/message'
+import PayeeIcon from './PayeeIcon.vue'
+import SkeletonRows from './SkeletonRows.vue'
+import TransactionEditor from './TransactionEditor.vue'
+import { getTransactionPage, type PlaidTransaction } from '../api/PlaidService'
+import {
+  bucketStyle,
+  categoryLabel,
+  formatTransactionAmount,
+  transactionLabel,
+} from '../api/plaidLabels'
+import { PHONE_QUERY, useMediaQuery } from '../useMediaQuery'
+
+const PAGE_SIZE = 50
+
+/** Every transaction: a table a page at a time, or on phones one list that keeps going. */
+const { accountId } = defineProps<{
+  accountId?: string
+  /** Part of a page that scrolls, rather than scrolling by itself in a dialog. */
+  inline?: boolean
+}>()
+const emit = defineEmits<{
+  /** A payee was corrected or answered, so other views of it should load again. */
+  changed: []
+}>()
+const total = defineModel<number>('total', { default: 0 })
+
+const transactions = ref<PlaidTransaction[]>([])
+const first = ref(0)
+const loading = ref(false)
+const loadingMore = ref(false)
+const moreFailed = ref(false)
+const error = ref('')
+const editing = ref<PlaidTransaction>()
+const editorVisible = ref(false)
+const compact = useMediaQuery(PHONE_QUERY)
+const end = useTemplateRef<HTMLElement>('end')
+
+function edit(transaction: PlaidTransaction) {
+  editing.value = transaction
+  editorVisible.value = true
+}
+
+function onEdited() {
+  void refresh()
+  emit('changed')
+}
+
+// Only the newest request may fill the list, in case pages or accounts change mid-flight.
+let latestRequest = 0
+
+watch([() => accountId, compact], () => loadPage(0), { immediate: true })
+
+async function loadPage(page: number) {
+  const request = ++latestRequest
+  loading.value = true
+  loadingMore.value = false
+  moreFailed.value = false
+  error.value = ''
+  try {
+    const result = await getTransactionPage(page, PAGE_SIZE, accountId)
+    if (request !== latestRequest) return
+    transactions.value = result.transactions
+    total.value = result.total
+    first.value = page * PAGE_SIZE
+  } catch {
+    if (request === latestRequest) error.value = 'We couldn’t load your transactions.'
+  } finally {
+    if (request === latestRequest) loading.value = false
+  }
+}
+
+/** Adds the next page to the phone list. */
+async function loadMore() {
+  if (loading.value || loadingMore.value || transactions.value.length >= total.value) return
+  const request = ++latestRequest
+  loadingMore.value = true
+  moreFailed.value = false
+  try {
+    const page = Math.floor(transactions.value.length / PAGE_SIZE)
+    const result = await getTransactionPage(page, PAGE_SIZE, accountId)
+    if (request !== latestRequest) return
+    // A transaction that arrived since moves the rest along, so some may come twice.
+    const shown = new Set(transactions.value.map((transaction) => transaction.transaction_id))
+    const added = result.transactions.filter(({ transaction_id: id }) => !shown.has(id))
+    transactions.value = [...transactions.value, ...added]
+    // An empty page is the end of the list, whatever the count said.
+    total.value = result.transactions.length ? result.total : transactions.value.length
+  } catch {
+    if (request === latestRequest) moreFailed.value = true
+  } finally {
+    if (request === latestRequest) {
+      loadingMore.value = false
+      // Watching afresh reports the end again if it's still on screen.
+      await nextTick()
+      watchEnd()
+    }
+  }
+}
+
+/** Loads what's shown again in place. If that fails, the list stays as it was. */
+async function refresh() {
+  if (error.value || !transactions.value.length) return loadPage(0)
+  const start = first.value / PAGE_SIZE
+  const pages = compact.value ? Math.ceil(transactions.value.length / PAGE_SIZE) : 1
+  const request = ++latestRequest
+  loadingMore.value = false
+  try {
+    const results = await Promise.all(
+      Array.from({ length: pages }, (_, page) =>
+        getTransactionPage(start + page, PAGE_SIZE, accountId),
+      ),
+    )
+    if (request !== latestRequest) return
+    const byId = new Map(
+      results.flatMap((result) => result.transactions.map((row) => [row.transaction_id, row])),
+    )
+    transactions.value = [...byId.values()]
+    total.value = results[results.length - 1]!.total
+  } catch {
+    // What's on screen is still the last answer.
+  } finally {
+    if (request === latestRequest) loading.value = false
+  }
+}
+defineExpose({ refresh })
+
+let endObserver: IntersectionObserver | undefined
+function watchEnd() {
+  endObserver?.disconnect()
+  if (!end.value || moreFailed.value || typeof IntersectionObserver === 'undefined') return
+  endObserver = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) void loadMore()
+    },
+    { rootMargin: '600px 0px' },
+  )
+  endObserver.observe(end.value)
+}
+watch(end, watchEnd)
+onBeforeUnmount(() => {
+  latestRequest++
+  endObserver?.disconnect()
+})
+
+function onPage(event: DataTablePageEvent) {
+  void loadPage(event.page)
+}
+
+// Plaid dates are calendar days, so parse them locally instead of as UTC instants.
+function formatDate(date: string) {
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(new Date(`${date}T00:00:00`))
+}
+
+/** The day under an amount in the phone list, with the year only when it isn't this year. */
+function formatDay(date: string) {
+  const day = new Date(`${date}T00:00:00`)
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: day.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
+  }).format(day)
+}
+
+/** The bucket and category in one line, said once when they're the same word, as for income. */
+function compactMeta(transaction: PlaidTransaction) {
+  const bucket = bucketStyle(transaction).label
+  const category = categoryLabel(transaction.category ?? 'UNCATEGORIZED')
+  return bucket === category ? bucket : `${bucket} · ${category}`
+}
+</script>
+
+<template>
+  <div class="transactions" :class="{ 'transactions-inline': inline }">
+    <div v-if="error" class="dialog-notice">
+      <Message severity="error">{{ error }}</Message>
+      <Button label="Try again" severity="secondary" @click="loadPage(first / PAGE_SIZE)" />
+    </div>
+
+    <template v-else-if="compact">
+      <div v-if="loading" role="status" aria-label="Loading transactions">
+        <SkeletonRows :rows="10" />
+      </div>
+      <p v-else-if="!transactions.length" class="table-empty">
+        No transactions yet. They’ll appear here once your bank sends them.
+      </p>
+      <ul v-else class="compact-list" aria-label="All transactions">
+        <li v-for="transaction in transactions" :key="transaction.transaction_id">
+          <button
+            type="button"
+            class="compact-row"
+            aria-haspopup="dialog"
+            @click="edit(transaction)"
+          >
+            <PayeeIcon
+              :logo-url="transaction.logo_url"
+              :category="transaction.category"
+              :category-detailed="transaction.category_detailed"
+            />
+            <span class="compact-details">
+              <span class="compact-name">
+                <span class="name">{{ transactionLabel(transaction) }}</span>
+                <span v-if="transaction.pending" class="pending">Pending</span>
+              </span>
+              <span class="compact-meta">
+                <span
+                  class="swatch"
+                  :style="{ backgroundColor: bucketStyle(transaction).color }"
+                  aria-hidden="true"
+                />
+                <span class="compact-meta-text">
+                  {{ compactMeta(transaction) }}
+                </span>
+              </span>
+            </span>
+            <span class="compact-figures">
+              <span class="amount" :class="{ 'amount-inflow': transaction.amount < 0 }">
+                {{ formatTransactionAmount(transaction) }}
+              </span>
+              <span class="compact-date">{{ formatDay(transaction.date) }}</span>
+            </span>
+          </button>
+        </li>
+      </ul>
+      <!-- More load as the end of the list comes near. -->
+      <div v-if="!loading && transactions.length < total" ref="end" class="list-end">
+        <Button
+          v-if="moreFailed"
+          label="Couldn’t load more. Try again"
+          severity="secondary"
+          @click="loadMore"
+        />
+        <div v-else role="status" aria-label="Loading more transactions">
+          <SkeletonRows :rows="2" />
+        </div>
+      </div>
+    </template>
+
+    <DataTable
+      v-else
+      :value="transactions"
+      data-key="transaction_id"
+      lazy
+      paginator
+      :rows="PAGE_SIZE"
+      :first="first"
+      :total-records="total"
+      :loading="loading"
+      :scrollable="!inline"
+      :scroll-height="inline ? undefined : 'flex'"
+      class="transactions-table"
+      :always-show-paginator="total > PAGE_SIZE"
+      aria-label="All transactions"
+      @page="onPage"
+    >
+      <template #empty>
+        <p class="table-empty">
+          No transactions yet. They’ll appear here once your bank sends them.
+        </p>
+      </template>
+
+      <Column header="Date" class="date-column">
+        <template #body="{ data }: { data: PlaidTransaction }">
+          {{ formatDate(data.date) }}
+        </template>
+      </Column>
+
+      <Column header="Description">
+        <template #body="{ data }: { data: PlaidTransaction }">
+          <span class="description">
+            <PayeeIcon
+              class="logo"
+              :logo-url="data.logo_url"
+              :category="data.category"
+              :category-detailed="data.category_detailed"
+            />
+            <button
+              type="button"
+              class="name name-button"
+              aria-haspopup="dialog"
+              @click="edit(data)"
+            >
+              {{ transactionLabel(data) }}
+            </button>
+            <span v-if="data.pending" class="pending">Pending</span>
+          </span>
+        </template>
+      </Column>
+
+      <Column header="Category">
+        <template #body="{ data }: { data: PlaidTransaction }">
+          <span class="secondary">{{ categoryLabel(data.category ?? 'UNCATEGORIZED') }}</span>
+        </template>
+      </Column>
+
+      <Column header="Bucket">
+        <template #body="{ data }: { data: PlaidTransaction }">
+          <span class="bucket">
+            <span
+              class="swatch"
+              :style="{ backgroundColor: bucketStyle(data).color }"
+              aria-hidden="true"
+            />
+            {{ bucketStyle(data).label }}
+          </span>
+        </template>
+      </Column>
+
+      <Column header="Amount" class="amount-column">
+        <template #body="{ data }: { data: PlaidTransaction }">
+          <span class="amount" :class="{ 'amount-inflow': data.amount < 0 }">
+            {{ formatTransactionAmount(data) }}
+          </span>
+        </template>
+      </Column>
+    </DataTable>
+    <TransactionEditor v-model:visible="editorVisible" :transaction="editing" @changed="onEdited" />
+  </div>
+</template>
+
+<style scoped>
+.transactions {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.transactions:not(.transactions-inline) > :is(.compact-list, .list-end) {
+  flex: none;
+}
+
+.list-end {
+  padding: 0.75rem 0;
+}
+
+.dialog-notice {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+}
+
+.transactions-table {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.transactions-table :deep(th) {
+  color: var(--app-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.transactions-table :deep(td) {
+  font-size: var(--text-base);
+}
+
+/* The table's text starts and ends with the dialog's title and close button. */
+.transactions-table :deep(:is(th, td):first-child) {
+  padding-left: 0;
+}
+
+.transactions-table :deep(:is(th, td):last-child) {
+  padding-right: 0;
+}
+
+/* The table ends the dialog, so nothing below needs separating. */
+.transactions-table :deep(.p-datatable-paginator-bottom) {
+  border-bottom: 0;
+}
+
+.transactions-table :deep(.date-column) {
+  white-space: nowrap;
+}
+
+.transactions-table :deep(.amount-column) {
+  text-align: right;
+}
+
+.transactions-table :deep(th.amount-column .p-datatable-column-header-content) {
+  justify-content: flex-end;
+}
+
+.description {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+.logo {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The name opens the transaction's editor. */
+.name-button {
+  min-width: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+.name-button:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.name-button:focus-visible {
+  outline: 2px solid var(--app-text);
+  outline-offset: 2px;
+  border-radius: var(--app-radius-chip);
+}
+
+.pending {
+  flex: none;
+  padding: 0.125rem 0.375rem;
+  color: var(--app-text-secondary);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  background: var(--app-inset);
+  border-radius: calc(var(--app-radius-chip) / 2);
+}
+
+.secondary {
+  color: var(--app-text-secondary);
+}
+
+.bucket {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
+
+.swatch {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+}
+
+.amount {
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.amount-inflow {
+  color: var(--app-success);
+}
+
+/* The phone list: each transaction one tappable row, with its day under the amount. */
+.compact-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.compact-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3.5rem;
+  padding: 0.625rem 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+/* A tap shows where it landed, as on Home's lists. */
+.compact-row:active {
+  background: var(--app-inset);
+  border-radius: var(--app-radius-chip);
+  box-shadow: 0 0 0 0.375rem var(--app-inset);
+}
+
+.compact-row:focus-visible {
+  outline-offset: -2px;
+  border-radius: var(--app-radius-chip);
+}
+
+.compact-details {
+  display: grid;
+  flex: 1;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.compact-figures {
+  display: grid;
+  flex: none;
+  gap: 0.125rem;
+  text-align: right;
+}
+
+.compact-date {
+  color: var(--app-text-secondary);
+  font-size: var(--text-xs);
+}
+
+.compact-name {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.compact-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  color: var(--app-text-secondary);
+  font-size: var(--text-xs);
+}
+
+.compact-meta-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.table-empty {
+  margin: 0;
+  padding: 1rem 0;
+  color: var(--app-text-secondary);
+}
+</style>

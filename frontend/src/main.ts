@@ -8,7 +8,7 @@ import App from './App.vue'
 import router from './router'
 import { startAuth } from './auth'
 
-import '@fontsource-variable/geist/wght.css'
+import '@fontsource-variable/hanken-grotesk/wght.css'
 import './assets/main.css'
 
 installTrustedTypesPolicy()
@@ -31,5 +31,8 @@ app.use(PrimeVue, {
 app.use(createPinia())
 app.use(router)
 app.mount('#app')
+
+// iOS only shows presses (:active) on a page that listens for touches.
+document.addEventListener('touchstart', () => {}, { passive: true })
 
 void startAuth(workosClientId)

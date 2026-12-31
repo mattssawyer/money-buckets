@@ -50,8 +50,8 @@ const items: MenuItem[] = [
   place-items: center;
   border: 0;
   border-radius: 50%;
-  background: var(--app-text);
-  color: var(--app-text-inverse);
+  background: var(--app-inset-hover);
+  color: var(--app-text);
   font: inherit;
   font-size: var(--text-base);
   font-weight: 550;

@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { Check } from '@lucide/vue'
 import Button from 'primevue/button'
-import Dialog from 'primevue/dialog'
+import AppDialog from './AppDialog.vue'
 import Message from 'primevue/message'
 import {
   answerRecurringCandidate,
@@ -65,6 +65,7 @@ const changed = computed(
     (bucket.value !== (props.transaction.bucket ?? '') ||
       category.value !== (props.transaction.category ?? '')),
 )
+const unsaved = computed(() => changed.value && isSpending.value && !!payee.value)
 const categories = computed(() => {
   const current = props.transaction?.category
   // Keep whatever Plaid said on the list, even a category it added after this list was written.
@@ -157,16 +158,19 @@ function formatDate(date: string) {
 </script>
 
 <template>
-  <Dialog
+  <AppDialog
     v-model:visible="visible"
-    modal
-    dismissable-mask
-    :draggable="false"
+    :unsaved="unsaved"
+    class="bottom-sheet"
+    aria-labelledby="transaction-editor-title"
     :style="{ width: 'min(26rem, calc(100vw - 2rem))' }"
   >
     <template #header>
       <div v-if="transaction" class="editor-heading">
-        <h2 class="editor-title">{{ name }}</h2>
+        <!-- Opening focuses the title rather than ringing the close button. -->
+        <h2 id="transaction-editor-title" class="editor-title" tabindex="-1" autofocus>
+          {{ name }}
+        </h2>
         <p class="editor-subtitle">
           {{ formatDate(transaction.date) }} · {{ formatTransactionAmount(transaction) }}
         </p>
@@ -201,6 +205,7 @@ function formatDate(date: string) {
         <div class="actions">
           <Button
             label="Save"
+            class="save-button"
             size="small"
             :loading="saving"
             :disabled="saving || (!changed && !corrected)"
@@ -299,7 +304,7 @@ function formatDate(date: string) {
 
       <Message v-if="error" severity="error">{{ error }}</Message>
     </div>
-  </Dialog>
+  </AppDialog>
 </template>
 
 <style scoped>
@@ -313,10 +318,14 @@ function formatDate(date: string) {
   margin: 0;
   overflow: hidden;
   font-size: var(--text-lg);
-  font-weight: 550;
-  letter-spacing: -0.02em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.editor-title:focus {
+  outline: none;
 }
 
 .editor-subtitle {
@@ -350,7 +359,7 @@ function formatDate(date: string) {
 
 .field {
   display: grid;
-  gap: 0.3rem;
+  gap: 0.25rem;
 }
 
 .field-label {
@@ -362,11 +371,11 @@ function formatDate(date: string) {
 .field-select {
   width: 100%;
   appearance: none;
-  padding: 0.45rem 1.75rem 0.45rem 0.625rem;
+  padding: 0.5rem 1.75rem 0.5rem 0.625rem;
   color: var(--app-text);
   background-color: var(--app-surface);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23666666' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-position: right 0.45rem center;
+  background-position: right 0.5rem center;
   background-repeat: no-repeat;
   border: 1px solid var(--app-control-border);
   border-radius: var(--app-radius-chip);
@@ -403,6 +412,12 @@ function formatDate(date: string) {
   font-size: var(--text-sm);
   color: var(--app-text-secondary);
 }
+
+.counting-option input {
+  margin: 0.125rem 0 0;
+  accent-color: var(--app-text);
+}
+
 @media (max-width: 900px), (pointer: coarse) {
   .field-select {
     min-height: var(--app-touch-target);
@@ -411,6 +426,17 @@ function formatDate(date: string) {
   /* The whole label is the checkbox's target. */
   .counting-option {
     align-items: center;
+    min-height: var(--app-touch-target);
+  }
+
+  .counting-option input {
+    margin: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .save-button {
+    flex: 1;
     min-height: var(--app-touch-target);
   }
 }

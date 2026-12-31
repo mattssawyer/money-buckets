@@ -130,6 +130,35 @@ describe('accounts page', () => {
     expect(cell(row(wrapper, 'IRA'), 'Net worth').find('input').exists()).toBe(true)
   })
 
+  it('says what each account counts toward, and opens to its settings where columns don’t fit', async () => {
+    vi.mocked(getAccounts).mockResolvedValue([
+      checking,
+      { ...joint, share_percent: 60 },
+      { ...card, counts_in_net_worth: false },
+      ira,
+    ])
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.findAll('.toggle-counts').map((counts) => counts.text())).toEqual([
+      'Spending and net worth',
+      'Spending and net worth · Your\u00a060%',
+      'Spending only',
+      'Net worth',
+    ])
+
+    const toggle = (name: string) => row(wrapper, name).get('.account-toggle')
+    await toggle('Joint').trigger('click')
+    expect(toggle('Joint').attributes('aria-expanded')).toBe('true')
+    expect(row(wrapper, 'Joint').classes()).toContain('account-open')
+    // Its switches say what it counts toward now, so the line says what kind it is.
+    expect(toggle('Joint').get('.toggle-counts').text()).toBe('Checking')
+
+    await toggle('IRA').trigger('click')
+    expect(toggle('Joint').attributes('aria-expanded')).toBe('false')
+    expect(toggle('IRA').attributes('aria-expanded')).toBe('true')
+  })
+
   it('stops tracking spending from an account', async () => {
     const wrapper = mountPage()
     await flushPromises()

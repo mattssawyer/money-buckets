@@ -9,6 +9,8 @@ import {
 type LinkHandler = ReturnType<Window['Plaid']['create']>
 
 let handler: LinkHandler | undefined
+/** Ends the wait for Link when the page showing it goes away, as if the user had closed it. */
+let abandon = () => {}
 
 /**
  * Opens Plaid Link with a link token. Resolves with the public token when the user finishes,
@@ -22,6 +24,7 @@ export function openPlaidLink(token: string): Promise<string | null> {
       return
     }
     handler?.destroy()
+    abandon = () => resolve(null)
     handler = window.Plaid.create({
       token,
       onSuccess(publicToken) {
@@ -56,6 +59,7 @@ export function openMultiItemLink(token: string): Promise<{ failed: boolean }> {
       settled = true
       resolve({ failed })
     }
+    abandon = () => settle(false)
     handler = window.Plaid.create({
       token,
       onSuccess() {
@@ -72,10 +76,12 @@ export function openMultiItemLink(token: string): Promise<{ failed: boolean }> {
   })
 }
 
-/** Tears down Link, for pages that unmount while it's open. */
+/** Tears down Link, for pages that are left while it's open. */
 export function closePlaidLink(): void {
   handler?.destroy()
   handler = undefined
+  abandon()
+  abandon = () => {}
 }
 
 /**

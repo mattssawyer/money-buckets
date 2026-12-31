@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { enableAutoUnmount, mount, RouterLinkStub } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import SpendingPlanOverview from '../SpendingPlanOverview.vue'
 import type { PlanShareResponse } from '../../api/SpendingPlanService'
@@ -66,7 +66,7 @@ const plan: SavedPlan = {
 function mountOverview(saved: SavedPlan = plan) {
   return mount(SpendingPlanOverview, {
     props: { plan: saved },
-    global: { plugins: [[PrimeVue, { unstyled: true }]] },
+    global: { stubs: { RouterLink: RouterLinkStub }, plugins: [[PrimeVue, { unstyled: true }]] },
   })
 }
 
@@ -185,8 +185,8 @@ describe('spending plan overview', () => {
       ),
     })
 
-    expect(wrapper.get('[aria-label="Fixed costs amount"]').classes()).toContain('legend-over')
     expect(wrapper.text()).toContain('106% · over target')
+    expect(wrapper.text()).toContain('-37% · over income')
     expect(wrapper.get('[aria-label="Guilt-free spending amount"]').text()).toBe('-$960')
     expect(wrapper.findAll('.split-segment')).toHaveLength(3)
   })
@@ -204,13 +204,12 @@ describe('spending plan overview', () => {
     expect(wrapper.findAll('.bucket-empty')).toHaveLength(3)
   })
 
-  it('asks the page to edit or start over', async () => {
+  it('asks the page to start over, and links to the accounts it is built from', async () => {
     const wrapper = mountOverview()
 
-    await button(wrapper, 'Edit plan').trigger('click')
     await button(wrapper, 'Start over').trigger('click')
 
-    expect(wrapper.emitted('edit')).toHaveLength(1)
     expect(wrapper.emitted('startOver')).toHaveLength(1)
+    expect(wrapper.getComponent(RouterLinkStub).props('to')).toBe('/accounts')
   })
 })

@@ -183,19 +183,19 @@ function amount(value: number) {
 .spending-explorer {
   display: flex;
   flex-direction: column;
-  gap: 0.875rem;
+  gap: 1rem;
   min-width: 0;
   min-height: 0;
-  padding: 1.5rem 1.5rem 2rem;
+  padding: 1.5rem 1.25rem;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--app-canvas);
+  background: var(--app-sidebar);
   font-size: var(--text-base);
 }
 
 .explorer-header {
   display: grid;
-  gap: 0.4rem;
+  gap: 0.5rem;
 }
 
 .explorer-title {
@@ -210,13 +210,13 @@ h2 {
   font-size: var(--text-lg);
   font-weight: 600;
   line-height: 1.3;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
 }
 
 .explorer-heading {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.25rem;
 }
 
 .explorer-empty {
@@ -228,17 +228,17 @@ h2 {
 
 .explorer-loading {
   display: grid;
-  gap: 0.6rem;
+  gap: 0.5rem;
 }
 
 .period-select {
   flex: none;
   appearance: none;
-  padding: 0.3rem 1.6rem 0.3rem 0.55rem;
+  padding: 0.375rem 1.75rem 0.375rem 0.625rem;
   color: var(--app-text);
   background-color: var(--app-surface);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23666666' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-position: right 0.35rem center;
+  background-position: right 0.5rem center;
   background-repeat: no-repeat;
   border: 1px solid var(--app-control-border);
   border-radius: var(--app-radius-chip);
@@ -265,8 +265,8 @@ h2 {
 .search {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.4rem 0.6rem;
+  gap: 0.5rem;
+  padding: 0.375rem 0.625rem;
   color: var(--app-text-secondary);
   background: var(--app-surface);
   border: 1px solid var(--app-control-border);
@@ -293,15 +293,15 @@ h2 {
 .group {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.15rem;
+  gap: 0.25rem;
 }
 
 .group-heading {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  margin: 0.35rem 0 0.1rem;
-  padding-bottom: 0.3rem;
+  margin: 0.5rem 0 0;
+  padding-bottom: 0.25rem;
   border-bottom: 1px solid var(--app-divider);
   font-size: var(--text-base);
   font-weight: 600;
@@ -328,8 +328,9 @@ h2 {
 }
 
 .payees {
-  margin: 0 0 0.25rem 1.75rem;
-  padding-left: 0.6rem;
+  /* The line drops from the chevron that opened it. */
+  margin: 0 0 0.25rem 0.5rem;
+  padding-left: 1.5rem;
   border-left: 1px solid var(--app-divider);
   color: var(--app-text-secondary);
   font-size: var(--text-sm);
@@ -338,20 +339,16 @@ h2 {
 .pick-row {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
-  min-height: 1.9rem;
-}
-
-.payee-row {
-  min-height: 1.7rem;
+  gap: 0.25rem;
+  min-height: 1.75rem;
 }
 
 .row-toggle {
   display: grid;
   flex: none;
-  width: 1.4rem;
-  height: 1.4rem;
-  margin-left: -0.3rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-left: -0.25rem;
   place-items: center;
   color: var(--app-text-secondary);
   background: transparent;

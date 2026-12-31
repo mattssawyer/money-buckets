@@ -3,6 +3,7 @@ import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/t
 import { computed } from 'vue'
 import PrimeVue from 'primevue/config'
 import HomePage from '../HomePage.vue'
+import SpendingRing from '../../components/SpendingRing.vue'
 import {
   createLinkToken,
   finishLinkSession,
@@ -28,6 +29,7 @@ import {
   type GuiltFreeLeftResponse,
   type SpendingPlanResponse,
 } from '../../api/SpendingPlanService'
+import { getBalanceHistory, type BalanceHistory } from '../../api/InvestmentsService'
 import { periodName, periodRange } from '../../spending/period'
 import { evaluationResponse } from '../../spendingPlan/__tests__/evaluationFixture'
 import { fromSaved } from '../../spendingPlan/savedPlan'
@@ -36,6 +38,9 @@ vi.mock('../../api/SpendingPlanService', () => ({
   getSpendingPlan: vi.fn<() => Promise<SpendingPlanResponse | null>>(),
   getGuiltFreeLeft:
     vi.fn<(range: { start: string; end: string }) => Promise<GuiltFreeLeftResponse | null>>(),
+}))
+vi.mock('../../api/InvestmentsService', () => ({
+  getBalanceHistory: vi.fn<(from?: string) => Promise<BalanceHistory>>(),
 }))
 vi.mock('../../api/PlaidService', () => ({
   createLinkToken: vi.fn<() => void>(),
@@ -214,14 +219,12 @@ const rent: RecurringStream = {
 
 let linkOptions: Parameters<Window['Plaid']['create']>[0]
 
-// Chart.js needs a real canvas, so assert on the data the chart is handed instead.
-const ChartStub = {
-  props: ['data'],
-  template: `<ul class="chart-stub">
-    <li v-for="(label, index) in data.labels" :key="label">
-      {{ label }}: {{ data.datasets[0].data[index] }}
-    </li>
-  </ul>`,
+/** What the spending ring is handed: each bucket and its amount. */
+function ringSlices(wrapper: VueWrapper) {
+  return wrapper
+    .getComponent(SpendingRing)
+    .props('slices')
+    .map(({ key, amount }) => [key, amount])
 }
 
 function mountHome() {
@@ -231,11 +234,27 @@ function mountHome() {
       stubs: {
         teleport: true,
         AppSidebar: true,
-        Chart: ChartStub,
         RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
       },
     },
   })
+}
+
+/** Daily balances from Sep 1, 2026 for each account. */
+function historyOf(balances: Record<string, number[]>): BalanceHistory {
+  return {
+    net_worth: [],
+    accounts: Object.entries(balances).map(([account_id, values]) => ({
+      account_id,
+      points: values.map((value, index) => ({
+        date: `2026-09-${String(index + 1).padStart(2, '0')}`,
+        value,
+      })),
+    })),
+    accounts_added: [],
+    accounts_dropped: [],
+    left_out_of_net_worth: [],
+  }
 }
 
 function button(wrapper: VueWrapper, label: string) {
@@ -267,6 +286,7 @@ beforeEach(() => {
   vi.mocked(getSpendingByBucket).mockResolvedValue(spending)
   vi.mocked(getRecurringTransactions).mockResolvedValue([rent])
   vi.mocked(getRecurringCandidates).mockResolvedValue([])
+  vi.mocked(getBalanceHistory).mockResolvedValue(historyOf({}))
   // A saved plan with nothing filled in yet.
   vi.mocked(getSpendingPlan).mockResolvedValue({
     account_id: null,
@@ -583,6 +603,84 @@ describe('homepage balances', () => {
 describe('homepage greeting', () => {
   afterEach(() => vi.useRealTimers())
 
+  it('charts the balance over time, ending on the balance shown', async () => {
+    vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
+    vi.mocked(getBalanceHistory).mockResolvedValue(
+      historyOf({ checking: Array.from({ length: 20 }, (_, day) => 1000 + day) }),
+    )
+    const wrapper = mountHome()
+    await flushPromises()
+
+    expect(getBalanceHistory).toHaveBeenCalledOnce()
+    expect(wrapper.get('.change-chip').text()).toMatch(/^Up\s*\$251\s*19 days$/)
+    expect(wrapper.get('.balance-timeline svg').attributes('aria-label')).toContain('to $1,250.50')
+  })
+
+  it('says what known bills leave until payday, and what a day ahead comes to', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 8, 20, 9, 0))
+    vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
+    vi.mocked(getBalanceHistory).mockResolvedValue(
+      historyOf({ checking: Array.from({ length: 20 }, () => 1000) }),
+    )
+    const phone = { ...rent, stream_id: 'phone', merchant_name: 'Phone', amount: 50 }
+    const pay = { ...phone, stream_id: 'pay', merchant_name: 'Acme', category: 'INCOME' }
+    vi.mocked(getRecurringTransactions).mockResolvedValue([
+      { ...phone, next_date: '2026-09-22' },
+      { ...pay, amount: -2000, is_inflow: true, next_date: '2026-09-25' },
+    ])
+    const wrapper = mountHome()
+    await flushPromises()
+
+    expect(wrapper.get('.balance-ahead').text()).toMatch(
+      /^\$1,201\s+left after known bills,\s+until payday Sep 25/,
+    )
+
+    wrapper
+      .getComponent({ name: 'BalanceTimeline' })
+      .vm.$emit('point', { date: '2026-09-22', value: 1200.5, events: ['Phone'] })
+    await flushPromises()
+    expect(wrapper.get('.balance-ahead').text()).toBe('Sep 22 · Phone')
+  })
+
+  it('says when what’s coming up could not load, instead of there being no bills', async () => {
+    vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
+    vi.mocked(getRecurringTransactions).mockRejectedValue(new Error('Server unavailable'))
+    const wrapper = mountHome()
+    await flushPromises()
+
+    expect(wrapper.get('.balance-ahead').text()).toBe('We couldn’t load what’s coming up.')
+  })
+
+  it('leaves the trend out until there are two weeks of balances', async () => {
+    vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
+    vi.mocked(getBalanceHistory).mockResolvedValue(
+      historyOf({ checking: Array.from({ length: 13 }, () => 1000) }),
+    )
+    const wrapper = mountHome()
+    await flushPromises()
+
+    expect(wrapper.get('.balance-amount').text()).toBe('$1,250.50')
+    expect(wrapper.find('.balance-timeline').exists()).toBe(false)
+    expect(wrapper.get('.balance-trend-missing').text()).toContain('after two weeks')
+    expect(wrapper.find('.change-chip').exists()).toBe(false)
+  })
+
+  it('says when the balance over time could not load, and tries again', async () => {
+    vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
+    vi.mocked(getBalanceHistory).mockRejectedValueOnce(new Error('Server unavailable'))
+    const wrapper = mountHome()
+    await flushPromises()
+
+    expect(wrapper.get('.balance-amount').text()).toBe('$1,250.50')
+    expect(wrapper.get('.balance-trend-missing').text()).toContain('We couldn’t load')
+
+    await wrapper.get('.balance-trend-missing button').trigger('click')
+    await flushPromises()
+    expect(getBalanceHistory).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).not.toContain('We couldn’t load your balance over time.')
+  })
+
   it('greets the signed-in user for the current time of day', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 8, 18, 9, 0))
@@ -635,7 +733,8 @@ describe('homepage recent transactions', () => {
     expect(getTransactions).toHaveBeenCalledWith(25, undefined)
     expect(wrapper.get('.transaction-name').text()).toBe('Coffee Shop')
     expect(wrapper.get('.transaction-amount').text()).toBe('-$4.75')
-    expect(wrapper.get('.transaction-meta').text()).toContain('Sep 17')
+    expect(wrapper.get('.transaction-meta').text()).toBe('Guilt-free spending')
+    expect(wrapper.get('.transaction-date').text()).toBe('Sep 17')
   })
 
   it('shows a refund as a positive amount', async () => {
@@ -664,7 +763,7 @@ describe('homepage recent transactions', () => {
     await flushPromises()
 
     expect(getTransactionPage).not.toHaveBeenCalled()
-    await button(wrapper, 'View all').trigger('click')
+    await wrapper.get('.transactions-card .view-all-button').trigger('click')
     await flushPromises()
 
     expect(getTransactionPage).toHaveBeenCalledWith(0, 50, undefined)
@@ -708,15 +807,34 @@ describe('homepage spending breakdown', () => {
     const wrapper = mountHome()
     await flushPromises()
 
-    const slices = wrapper.findAll('.chart-stub li').map((slice) => slice.text())
-    expect(slices).toEqual(['Fixed costs: 1532.5', 'Guilt-free spending: 12', 'Savings: 300'])
+    expect(ringSlices(wrapper)).toEqual([
+      ['FIXED_COSTS', 1532.5],
+      ['GUILT_FREE', 12],
+      ['SAVINGS', 300],
+    ])
     expect(wrapper.get('[aria-label="Spending period"]').element).toHaveProperty(
       'value',
       'THIS_MONTH',
     )
     const buckets = wrapper.findAll('.spending-legend > li > button').map((row) => row.text())
-    expect(buckets).toEqual(['Fixed costs$1,532.50', 'Guilt-free spending$12.00', 'Savings$300.00'])
+    expect(buckets).toEqual(['Fixed costs$1,533', 'Guilt-free spending$12', 'Savings$300'])
     expect(wrapper.get('.spending-total-amount').text()).toBe('$1,845')
+  })
+
+  it('shows the bucket being pointed at in the middle of the ring', async () => {
+    vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
+    const wrapper = mountHome()
+    await flushPromises()
+
+    const savings = wrapper.findAll('.spending-legend > li > button')[2]!
+    await savings.trigger('pointerenter', { pointerType: 'mouse' })
+
+    expect(wrapper.get('.spending-total-amount').text()).toBe('$300')
+    expect(wrapper.get('.spending-total-label').text()).toBe('Savings')
+
+    await savings.trigger('pointerleave', { pointerType: 'mouse' })
+
+    expect(wrapper.get('.spending-total-label').text()).toBe('out this month')
   })
 
   it('breaks each bucket down by Plaid category, closed at first', async () => {
@@ -735,9 +853,9 @@ describe('homepage spending breakdown', () => {
     expect(toggle.attributes('aria-expanded')).toBe('true')
     expect(panel.attributes('inert')).toBeUndefined()
     const categories = fixedCosts.findAll('.spending-category-row').map((row) => row.text())
-    expect(categories).toEqual(['Rent & utilities$1,450.00', 'Food & drink$82.50'])
+    expect(categories).toEqual(['Rent & utilities$1,450', 'Food & drink$83'])
     expect(wrapper.get('[aria-label="Savings by category"] .spending-category-row').text()).toBe(
-      'Transfers out$300.00',
+      'Transfers out$300',
     )
   })
 
@@ -874,14 +992,14 @@ describe('homepage spending breakdown', () => {
     vi.mocked(getSpendingByBucket).mockImplementation(async () => structuredClone(waiting))
     const wrapper = mountHome()
     await flushPromises()
-    const chartData = wrapper.getComponent(ChartStub).props('data')
+    const chartData = wrapper.getComponent(SpendingRing).props('slices')
 
     await vi.advanceTimersByTimeAsync(4000)
     await flushPromises()
 
     expect(getSpendingByBucket).toHaveBeenCalledTimes(2)
     // New data rebuilds the chart and replays its animation.
-    expect(wrapper.getComponent(ChartStub).props('data')).toBe(chartData)
+    expect(wrapper.getComponent(SpendingRing).props('slices')).toBe(chartData)
     vi.useRealTimers()
   })
 
@@ -929,8 +1047,11 @@ describe('homepage spending breakdown', () => {
     const wrapper = mountHome()
     await flushPromises()
 
-    const slices = wrapper.findAll('.chart-stub li').map((slice) => slice.text())
-    expect(slices).toEqual(['Fixed costs: 1532.5', 'Guilt-free spending: 12', 'Savings: 300'])
+    expect(ringSlices(wrapper)).toEqual([
+      ['FIXED_COSTS', 1532.5],
+      ['GUILT_FREE', 12],
+      ['SAVINGS', 300],
+    ])
     expect(wrapper.find('[aria-label="Fixed costs by category"]').exists()).toBe(true)
   })
 
@@ -940,7 +1061,7 @@ describe('homepage spending breakdown', () => {
     const wrapper = mountHome()
     await flushPromises()
 
-    expect(wrapper.findAll('.chart-stub li')).toHaveLength(3)
+    expect(ringSlices(wrapper)).toHaveLength(3)
     expect(wrapper.find('.spending-plan-prompt').exists()).toBe(false)
   })
 
@@ -1015,8 +1136,10 @@ describe('homepage spending breakdown', () => {
       const wrapper = mountHome()
       await flushPromises()
 
-      expect(wrapper.get('.guilt-free-progress').classes()).toContain('guilt-free-over')
       expect(wrapper.get('.guilt-free-summary').text()).toBe('$150 over')
+      // The gauge shows how much of the spending the plan covered, then what went past it.
+      expect(wrapper.findAll('.guilt-free-tick-spent')).toHaveLength(45)
+      expect(wrapper.findAll('.guilt-free-tick-over')).toHaveLength(3)
     })
 
     it('says it covers every tracked account when one account is picked', async () => {
@@ -1102,7 +1225,8 @@ describe('homepage spending breakdown', () => {
       await flushPromises()
 
       expect(wrapper.get('.guilt-free-summary').text()).toBe('$0 left')
-      expect(wrapper.get('.guilt-free-bar-fill').attributes('style')).toContain('width: 0%')
+      expect(wrapper.findAll('.guilt-free-tick')).toHaveLength(48)
+      expect(wrapper.find('.guilt-free-tick-spent').exists()).toBe(false)
     })
 
     it('says how last month ended against the plan', async () => {
@@ -1218,13 +1342,13 @@ describe('homepage spending breakdown', () => {
     const wrapper = mountHome()
     await flushPromises()
 
-    expect(wrapper.find('.chart-stub').exists()).toBe(true)
+    expect(wrapper.find('.ring-track').exists()).toBe(true)
     expect(wrapper.get('.spending-total-amount').text()).toBe('$0')
     expect(wrapper.findAll('.spending-legend > li').map((row) => row.text())).toEqual([
-      'Fixed costs$0.00',
-      'Guilt-free spending$0.00',
-      'Savings$0.00',
-      'Investments$0.00',
+      'Fixed costs$0',
+      'Guilt-free spending$0',
+      'Savings$0',
+      'Investments$0',
     ])
     expect(wrapper.text()).toContain(`Nothing yet in ${periodName('THIS_MONTH')}.`)
 
@@ -1478,14 +1602,28 @@ describe('homepage recurring candidates', () => {
 
     expect(answerRecurringCandidate).toHaveBeenCalledWith(netflix, true)
     expect(wrapper.find('.candidates').exists()).toBe(false)
-    const names = wrapper.findAll('.recurring-card .transaction-name').map((name) => name.text())
+    const names = wrapper.findAll('.upcoming-name').map((name) => name.text())
     expect(names).toEqual(['Landlord', 'Netflix'])
     // The template's line breaks collapse to single spaces on screen.
-    const meta = wrapper
-      .findAll('.recurring-card .transaction-meta')[1]
-      ?.text()
-      .replace(/\s+/g, ' ')
-    expect(meta).toBe('Monthly · Next Oct 19 · Confirmed by you · Undo')
+    const meta = wrapper.findAll('.upcoming-meta')[1]?.text().replace(/\s+/g, ' ')
+    expect(meta).toBe('Monthly · Confirmed by you · Undo')
+  })
+
+  it('keeps a payment just confirmed in view when four others come sooner', async () => {
+    vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
+    vi.mocked(getRecurringTransactions).mockResolvedValue(
+      Array.from({ length: 4 }, (_, index) => ({ ...rent, stream_id: `stream-${index}` })),
+    )
+    vi.mocked(getRecurringCandidates).mockResolvedValue([netflix])
+    vi.mocked(answerRecurringCandidate).mockResolvedValue()
+    const wrapper = mountHome()
+    await flushPromises()
+
+    await wrapper.get('[aria-label="Yes, Netflix repeats"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('.upcoming-name')).toHaveLength(4)
+    expect(wrapper.find('[aria-label="Undo confirming Netflix"]').exists()).toBe(true)
   })
 
   it('leaves dismissed payments off the card, for the full recurring list to show', async () => {
@@ -1524,7 +1662,7 @@ describe('homepage recurring candidates', () => {
     const wrapper = mountHome()
     await flushPromises()
 
-    expect(wrapper.get('.recurring-card .transaction-name').text()).toBe('Landlord')
+    expect(wrapper.get('.upcoming-name').text()).toBe('Landlord')
     expect(wrapper.find('.candidates').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('We couldn’t load your recurring transactions.')
   })
@@ -1534,17 +1672,22 @@ describe('homepage recurring transactions', () => {
   it('labels a stream from its category when Plaid sent no merchant name', async () => {
     vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
     vi.mocked(getRecurringTransactions).mockResolvedValue([
-      { ...rent, merchant_name: '', description: '   ', category: 'RENT_AND_UTILITIES' },
+      {
+        ...rent,
+        merchant_name: '',
+        description: '   ',
+        category: 'RENT_AND_UTILITIES',
+        next_date: null,
+      },
     ])
     const wrapper = mountHome()
     await flushPromises()
 
-    expect(wrapper.get('.recurring-card .transaction-name').text()).toBe('Rent & utilities')
-    // With no logo, the category's icon stands in for one.
+    expect(wrapper.get('.upcoming-name').text()).toBe('Rent & utilities')
     expect(wrapper.find('.recurring-card .payee-icon-fallback svg').exists()).toBe(true)
   })
 
-  it('renders every recurring stream in a scrollable list', async () => {
+  it('shows the next four payments, leaving the rest to View all', async () => {
     vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
     vi.mocked(getRecurringTransactions).mockResolvedValue(
       Array.from({ length: 8 }, (_, index) => ({
@@ -1556,11 +1699,8 @@ describe('homepage recurring transactions', () => {
     const wrapper = mountHome()
     await flushPromises()
 
-    const list = wrapper.get('.recurring-card .transactions-list')
-    expect(list.attributes('tabindex')).toBe('0')
-    expect(wrapper.findAll('.recurring-card .transaction-name')).toHaveLength(8)
-    const names = wrapper.findAll('.recurring-card .transaction-name')
-    expect(names[names.length - 1]?.text()).toBe('Bill 8')
+    const names = wrapper.findAll('.upcoming-name').map((name) => name.text())
+    expect(names).toEqual(['Bill 1', 'Bill 2', 'Bill 3', 'Bill 4'])
   })
 
   it('lists upcoming recurring charges with cadence and next date', async () => {
@@ -1569,10 +1709,31 @@ describe('homepage recurring transactions', () => {
     await flushPromises()
 
     expect(getRecurringTransactions).toHaveBeenCalledWith(undefined, 20)
-    expect(wrapper.get('#recurring-heading').text()).toBe('Recurring')
-    expect(wrapper.get('.recurring-card .transaction-name').text()).toBe('Landlord')
-    expect(wrapper.get('.recurring-card .transaction-meta').text()).toBe('Monthly · Next Oct 1')
-    expect(wrapper.get('.recurring-card .transaction-amount').text()).toBe('-$1,450.00')
+    expect(wrapper.get('#recurring-heading').text()).toBe('Coming up')
+    expect(wrapper.get('.upcoming-name').text()).toBe('Landlord')
+    expect(wrapper.get('.upcoming-meta').text()).toBe('Monthly')
+    expect(wrapper.get('.upcoming-date').text()).toBe('Oct 1')
+    expect(wrapper.get('.upcoming-amount').text()).toBe('-$1,450.00')
+  })
+
+  it.each([
+    [0, 'Today'],
+    [1, 'Tomorrow'],
+    [5, 'In 5 days'],
+  ])('says how soon a payment %i days away is due', async (days, meta) => {
+    vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
+    const due = new Date()
+    due.setDate(due.getDate() + days)
+    const next_date = [
+      due.getFullYear(),
+      String(due.getMonth() + 1).padStart(2, '0'),
+      String(due.getDate()).padStart(2, '0'),
+    ].join('-')
+    vi.mocked(getRecurringTransactions).mockResolvedValue([{ ...rent, next_date }])
+    const wrapper = mountHome()
+    await flushPromises()
+
+    expect(wrapper.get('.upcoming-meta .tag').text()).toBe(meta)
   })
 
   it('shows a paycheck as a positive amount', async () => {
@@ -1583,10 +1744,8 @@ describe('homepage recurring transactions', () => {
     const wrapper = mountHome()
     await flushPromises()
 
-    expect(wrapper.get('.recurring-card .transaction-amount').text()).toBe('+$2,400.00')
-    expect(wrapper.get('.recurring-card .transaction-amount').classes()).toContain(
-      'transaction-amount-inflow',
-    )
+    expect(wrapper.get('.upcoming-amount').text()).toBe('+$2,400.00')
+    expect(wrapper.get('.upcoming-amount').classes()).toContain('transaction-amount-inflow')
   })
 
   it('shows an empty state when Plaid has not identified streams', async () => {

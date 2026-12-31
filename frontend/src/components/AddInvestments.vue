@@ -110,18 +110,19 @@ async function addInvestmentsTo(item: PlaidItem) {
 <style scoped>
 .connections {
   display: grid;
-  gap: 0.75rem;
-  padding: 1.125rem 1.25rem;
+  gap: 0.5rem;
+  padding: 1.125rem 1.25rem 0.625rem;
 }
 
 .connections-heading {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.25rem;
 }
 
 .connection-list {
   display: grid;
+  margin: 0;
   padding: 0;
   list-style: none;
 }

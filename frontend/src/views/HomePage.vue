@@ -1,17 +1,26 @@
 <script setup lang="ts">
-import { ArrowRight, ChevronDown, Landmark, Plus, Wallet } from '@lucide/vue'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
-import type { ChartOptions } from 'chart.js'
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  ChartPie,
+  ChevronDown,
+  Landmark,
+  Plus,
+  Wallet,
+} from '@lucide/vue'
+import { computed, onDeactivated, onMounted, onUnmounted, ref } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
 import Button from 'primevue/button'
-import Chart from 'primevue/chart'
 import Message from 'primevue/message'
 import Skeleton from 'primevue/skeleton'
-import AppSidebar from '../components/AppSidebar.vue'
+import BalanceTimeline from '../components/BalanceTimeline.vue'
 import GuiltFreeProgress from '../components/GuiltFreeProgress.vue'
 import InfoTip from '../components/InfoTip.vue'
-import { gray } from '../palette'
-import { useMediaQuery } from '../useMediaQuery'
+import { NARROW_QUERY, PHONE_QUERY, useMediaQuery } from '../useMediaQuery'
+import PageHeader from '../components/PageHeader.vue'
+import RollingFigure from '../components/RollingFigure.vue'
+import SpendingRing from '../components/SpendingRing.vue'
 import SpendingPlanDialog from '../components/SpendingPlanDialog.vue'
 import SameInstitutionNotices from '../components/SameInstitutionNotices.vue'
 import SkeletonRows from '../components/SkeletonRows.vue'
@@ -19,7 +28,6 @@ import TransactionEditor from '../components/TransactionEditor.vue'
 import RecurringDialog from '../components/RecurringDialog.vue'
 import ReconnectNotice from '../components/ReconnectNotice.vue'
 import TransactionsDialog from '../components/TransactionsDialog.vue'
-import UserMenu from '../components/UserMenu.vue'
 import PayeeIcon from '../components/PayeeIcon.vue'
 import { closePlaidLink, openMultiItemLink } from '../plaid/plaidLink'
 import {
@@ -43,10 +51,19 @@ import {
   getSpendingPlan,
   type GuiltFreeLeftResponse,
 } from '../api/SpendingPlanService'
+import {
+  getBalanceHistory,
+  type BalanceHistory,
+  type BalancePoint,
+} from '../api/InvestmentsService'
+import { DAYS_AHEAD, comingDays, lastPayday, leftUntilPay } from '../accounts/forecast'
+import { PHONE_TREND_DAYS, TREND_DAYS, balanceTrend } from '../accounts/balanceTrend'
+import { changeOver, daysBefore, formatDay } from '../investments/history'
 import { useAuth } from '../auth'
 import { fromSaved, type SavedPlan } from '../spendingPlan/savedPlan'
 import {
   BUCKET_STYLES,
+  bucketStyle,
   categoryLabel,
   formatTransactionAmount,
   frequencyLabel,
@@ -59,6 +76,7 @@ import { formatMoney, formatWholeDollars } from '../money'
 import { accountLabel, useSelectedAccount } from '../accounts/useSelectedAccount'
 import {
   SPENDING_PERIODS,
+  isoDate,
   periodName,
   periodRange,
   recallPeriod,
@@ -66,8 +84,12 @@ import {
   type SpendingPeriod,
 } from '../spending/period'
 import { isConfirmedCandidate, withConfirmed } from '../spending/recurring'
+import { refreshSidebar } from '../sidebar'
 
 const RECENT_TRANSACTION_COUNT = 25
+// Home shows the latest few; View all has the rest.
+const RECENT_SHOWN = 8
+const UPCOMING_SHOWN = 4
 const RECURRING_STREAM_COUNT = 20
 // New transactions are sorted in the background, so check back while any are still waiting.
 const UNSORTED_RECHECK_MS = 4000
@@ -78,6 +100,8 @@ const linkError = ref('')
 const initialLoading = ref(true)
 const loadingTransactions = ref(false)
 const loadingRecurring = ref(false)
+// Until it has loaded once, what's ahead of the balance isn't known.
+const recurringLoaded = ref(false)
 const loadingSpending = ref(false)
 const connectionError = ref('')
 const transactionsError = ref('')
@@ -122,15 +146,60 @@ const {
   selectedAccountId,
   selectedAccount,
   balance,
+  balanceAccounts,
   leavesOutShared,
   loading: loadingAccounts,
   failed: accountsFailed,
   load: loadAccountList,
   select: selectAccount,
+  follow: followAccountChoice,
 } = useSelectedAccount()
 const balanceError = computed(() =>
   accountsFailed.value ? 'We couldn’t load your accounts. Please try again.' : '',
 )
+// Every account's daily balances, so switching accounts redraws the trend without asking again.
+const balanceHistory = ref<BalanceHistory>()
+const balanceHistoryFailed = ref(false)
+const loadingBalanceHistory = ref(false)
+const onPhone = useMediaQuery(PHONE_QUERY)
+const trendDays = computed(() => (onPhone.value ? PHONE_TREND_DAYS : TREND_DAYS) + 1)
+const trend = computed(() =>
+  balanceHistory.value
+    ? (balanceTrend(balanceAccounts.value, balanceHistory.value, balance.value)?.slice(
+        -trendDays.value,
+      ) ?? null)
+    : null,
+)
+const balanceStreams = computed(() => (recurringError.value ? [] : recurringList.value))
+/** The balance over the next two weeks as far as known bills and pay go, once those load. */
+const coming = computed(() =>
+  balance.value == null || recurringError.value || !recurringLoaded.value
+    ? []
+    : comingDays(balance.value, balanceAccounts.value, balanceStreams.value, isoDate(new Date())),
+)
+const ahead = computed(() =>
+  balance.value != null && coming.value.length ? leftUntilPay(balance.value, coming.value) : null,
+)
+// The chart picks out the days since the last paycheck, or two weeks when no pay is known.
+const payPeriodStart = computed(
+  () => lastPayday(balanceStreams.value) ?? daysBefore(new Date(), DAYS_AHEAD),
+)
+const CHANGE_DAYS = 30
+const recentTrend = computed(() => trend.value?.slice(-(CHANGE_DAYS + 1)) ?? [])
+const change = computed(() => changeOver(recentTrend.value))
+// Recurring payments carry no logo of their own, so they borrow one from a transaction.
+const logos = computed(
+  () =>
+    new Map(
+      transactions.value.flatMap(({ merchant_name, logo_url }) =>
+        merchant_name && logo_url ? [[merchant_name, logo_url] as const] : [],
+      ),
+    ),
+)
+/** The day of the payment being pointed at under Coming up, lit on the timeline too. */
+const pointedPayment = ref<string | null>(null)
+// The day being pointed at on the balance chart, whose balance stands in for today's meanwhile.
+const pointedDay = ref<(BalancePoint & { events?: string[] }) | null>(null)
 /** A Link session whose banks still need saving, kept so Try again can save them. */
 const pendingLinkToken = ref<string>()
 const sameInstitution = ref<PlaidItem[]>([])
@@ -159,6 +228,15 @@ const selectedAccountLabel = computed(() => {
 const recurringList = computed(() =>
   withConfirmed(recurring.value, candidates.value).slice(0, RECURRING_STREAM_COUNT),
 )
+// A payment the user just confirmed stays in view, with its Undo, even when others come sooner.
+const justConfirmed = ref<string>()
+const upcoming = computed(() => {
+  const soonest = recurringList.value.slice(0, UPCOMING_SHOWN)
+  const confirmed = recurringList.value.find((stream) => stream.stream_id === justConfirmed.value)
+  if (!confirmed || soonest.includes(confirmed)) return soonest
+  return [...soonest.slice(0, UPCOMING_SHOWN - 1), confirmed]
+})
+const recentTransactions = computed(() => transactions.value.slice(0, RECENT_SHOWN))
 const suggestedCandidates = computed(() =>
   candidates.value.filter((candidate) => candidate.status === 'SUGGESTED'),
 )
@@ -232,74 +310,51 @@ const spendingEmpty = computed(() => !spendingLegend.value.length)
 const EMPTY_BUCKETS = (['FIXED_COSTS', 'GUILT_FREE', 'SAVINGS', 'INVESTMENTS'] as const).map(
   (bucket) => ({ key: bucket, ...BUCKET_STYLES[bucket] }),
 )
-const EMPTY_RING_COLOR = gray[200]
-const spendingChartData = computed(() => {
-  const slices = spendingEmpty.value
-    ? [{ label: '', amount: 1, color: EMPTY_RING_COLOR }]
-    : spendingLegend.value
-  return {
-    labels: slices.map((entry) => entry.label),
-    datasets: [
-      {
-        data: slices.map((entry) => entry.amount),
-        backgroundColor: slices.map((entry) => entry.color),
-        hoverBackgroundColor: slices.map((entry) => entry.color),
-        borderColor: gray[0],
-        borderWidth: spendingEmpty.value ? 0 : 3,
-        hoverOffset: 0,
-      },
-    ],
-  }
-})
-const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
-const spendingChartOptions = computed<ChartOptions<'doughnut'>>(() => ({
-  ...SPENDING_CHART_OPTIONS,
-  plugins: {
-    ...SPENDING_CHART_OPTIONS.plugins,
-    // The empty ring is only a placeholder, so there's nothing to point at.
-    tooltip: { ...SPENDING_CHART_OPTIONS.plugins?.tooltip, enabled: !spendingEmpty.value },
-  },
-  // The ring sweeps in on every load; CSS can't reach a canvas, so reduced motion is honoured here.
-  ...(prefersReducedMotion.value ? { animation: false as const } : {}),
-}))
-const SPENDING_CHART_OPTIONS: ChartOptions<'doughnut'> = {
-  responsive: true,
-  maintainAspectRatio: false,
-  cutout: '76%',
-  layout: { padding: 0 },
-  plugins: {
-    legend: { display: false },
-    tooltip: {
-      backgroundColor: gray[900],
-      titleFont: { family: 'Geist Variable', weight: 500 },
-      bodyFont: { family: 'Geist Variable' },
-      padding: 10,
-      cornerRadius: 8,
-      displayColors: false,
-      callbacks: { label: (context) => formatBalance(context.parsed) },
-    },
-  },
-}
+// The bucket pointed at in the ring or its legend; the ring's centre shows it meanwhile.
+const pointedBucket = ref<string | null>(null)
+const pointedEntry = computed(() =>
+  spendingLegend.value.find((entry) => entry.key === pointedBucket.value),
+)
 let disposed = false
 // Each card keeps only its latest request's answer, so a slower earlier one can't land on top.
 const startTransactions = latestRequest()
 const startSpending = latestRequest()
 const startGuiltFreeLeft = latestRequest()
 const startRecurring = latestRequest()
+const startBalanceHistory = latestRequest()
 
 onMounted(loadConnections)
+onDeactivated(closePlaidLink)
 onUnmounted(() => {
   disposed = true
   clearTimeout(unsortedRecheck)
   closePlaidLink()
 })
 
+/** Only a mouse can point without pressing; a tap on a bucket opens it instead. */
+function pointAtBucket(event: PointerEvent, key: string | null) {
+  if (event.pointerType !== 'touch') pointedBucket.value = key
+}
+
 function edit(transaction: PlaidTransaction) {
   editing.value = transaction
   editorVisible.value = true
 }
 
+// Wide screens list everything in a dialog over Home; the rest have the Activity page for it.
+const listsOnActivity = useMediaQuery(NARROW_QUERY)
+const router = useRouter()
+
+function openTransactions() {
+  if (!listsOnActivity.value) allTransactionsVisible.value = true
+  else void router.push({ name: 'activity', query: { show: 'transactions' } })
+}
+
 function openRecurring(tab: 'recurring' | 'possible') {
+  if (listsOnActivity.value) {
+    void router.push({ name: 'activity', query: { show: tab } })
+    return
+  }
   recurringStartTab.value = tab
   allRecurringVisible.value = true
 }
@@ -313,8 +368,10 @@ function toggle(row: { key: string }) {
 }
 
 /** A spending row's date, noting the user's share when the transaction is from a shared account. */
-function spendingDate(transaction: PlaidTransaction) {
-  const date = formatTransactionDate(transaction.date)
+function spendingDate(
+  transaction: PlaidTransaction,
+  date = formatTransactionDate(transaction.date),
+) {
   return transaction.share_percent < 100 ? `${date} · Your ${transaction.share_percent}%` : date
 }
 
@@ -330,11 +387,26 @@ function formatTransactionDate(date: string) {
   )
 }
 
-function recurringMeta(stream: RecurringStream) {
-  const cadence = frequencyLabel(stream.frequency)
-  if (stream.next_date) return `${cadence} · Next ${formatTransactionDate(stream.next_date)}`
-  if (stream.last_date) return `${cadence} · Last ${formatTransactionDate(stream.last_date)}`
-  return cadence
+/** Whole days from today to a calendar day, negative once it's past. */
+function daysUntil(date: string) {
+  const today = new Date()
+  const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  return Math.round((new Date(`${date}T00:00:00`).getTime() - midnight.getTime()) / 864e5)
+}
+
+function dayName(transaction: PlaidTransaction) {
+  const days = daysUntil(transaction.date)
+  const near = days === 0 ? 'Today' : days === -1 ? 'Yesterday' : undefined
+  return near ?? formatTransactionDate(transaction.date)
+}
+
+/** The tag that says how close a payment is: pay in green, a bill within three days in amber. */
+function soon(stream: RecurringStream) {
+  if (!stream.next_date) return null
+  const days = daysUntil(stream.next_date)
+  if (days < 0) return null
+  const text = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`
+  return { text, tone: stream.amount < 0 ? 'pay' : days <= 3 ? 'soon' : 'later' }
 }
 
 // A guess is only as good as the last charge it came from, so say when that was.
@@ -358,6 +430,7 @@ async function loadConnections() {
   void loadCards()
   // The plan check only decides whether to show a nudge, so the dashboard doesn't wait on it.
   void loadSpendingPlan()
+  void loadBalanceHistory()
   try {
     const [linked] = await Promise.all([savedItemIds, loadAccountList()])
     if (disposed) return
@@ -372,9 +445,32 @@ async function loadConnections() {
   }
 }
 
-function loadCards() {
-  return Promise.all([loadTransactions(), loadSpending(), loadRecurring()])
+function loadCards({ quiet = false } = {}) {
+  return Promise.all([loadTransactions(quiet), loadSpending(quiet), loadRecurring(quiet)])
 }
+
+/** Loads everything again behind what's on screen, which stays wherever that fails. */
+async function refresh() {
+  if (initialLoading.value) return
+  if (connectionError.value) return loadConnections()
+  // An account picked on Activity is what Home shows too.
+  const quiet = !followAccountChoice()
+  const shown = selectedAccountId.value
+  await Promise.all([
+    loadCards({ quiet }),
+    loadSpendingPlan(),
+    loadBalanceHistory(),
+    loadAccountList({ quiet: !accountsFailed.value }),
+    getLinkedItemIds().then(
+      (linked) => {
+        if (!disposed) itemIds.value = linked
+      },
+      () => {},
+    ),
+  ])
+  if (!disposed && selectedAccountId.value !== shown) await loadCards()
+}
+defineExpose({ refresh })
 
 /** Tries loading the account list again, and the cards too if that changes what's shown. */
 async function retryAccounts() {
@@ -402,6 +498,20 @@ function onAccountChange(event: Event) {
   void loadCards()
 }
 
+async function loadBalanceHistory() {
+  loadingBalanceHistory.value = true
+  if (!balanceHistory.value) balanceHistoryFailed.value = false
+  const current = startBalanceHistory()
+  try {
+    const history = await getBalanceHistory(daysBefore(new Date(), TREND_DAYS))
+    if (current()) balanceHistory.value = history
+  } catch {
+    if (current() && !balanceHistory.value) balanceHistoryFailed.value = true
+  } finally {
+    if (current()) loadingBalanceHistory.value = false
+  }
+}
+
 async function loadSpendingPlan() {
   try {
     const plan = await getSpendingPlan()
@@ -418,6 +528,7 @@ async function loadSpendingPlan() {
 function onPlanSaved(plan: SavedPlan) {
   savedPlan.value = plan
   planDialogVisible.value = false
+  void refreshSidebar()
   void loadSpending()
 }
 
@@ -433,10 +544,12 @@ function choosePeriod(period: SpendingPeriod) {
   void loadSpending()
 }
 
-async function loadSpending() {
+/** A quiet load replaces what's on screen once it answers, and leaves it alone if it fails. */
+async function loadSpending(quiet = false) {
+  quiet &&= !!spending.value && !spendingError.value
   clearTimeout(unsortedRecheck)
   unsortedRechecks = 0
-  loadingSpending.value = true
+  loadingSpending.value = !quiet
   spendingError.value = ''
   const accountId = selectedAccountId.value
   const range = periodRange(spendingPeriod.value)
@@ -451,7 +564,7 @@ async function loadSpending() {
     spending.value = summary
     loaded = true
   } catch {
-    if (current()) spendingError.value = 'We couldn’t load your spending breakdown.'
+    if (current() && !quiet) spendingError.value = 'We couldn’t load your spending breakdown.'
   } finally {
     if (current()) loadingSpending.value = false
   }
@@ -492,7 +605,10 @@ function recheckUnsorted(
       if (!current()) return
       // New data rebuilds the chart and replays its animation, so only swap it in when it changed.
       const changed = JSON.stringify(summary) !== JSON.stringify(spending.value)
-      if (changed) spending.value = summary
+      if (changed) {
+        spending.value = summary
+        void refreshSidebar()
+      }
       // Sorting moved on, so what's left of guilt-free spending may have changed too.
       if ((changed || guiltFreeWaiting) && showsPlanMonth.value) {
         await loadGuiltFreeLeft(spendingPeriod.value)
@@ -505,22 +621,24 @@ function recheckUnsorted(
   }, UNSORTED_RECHECK_MS)
 }
 
-async function loadTransactions() {
-  loadingTransactions.value = true
+async function loadTransactions(quiet = false) {
+  quiet &&= !!transactions.value.length && !transactionsError.value
+  loadingTransactions.value = !quiet
   transactionsError.value = ''
   const current = startTransactions()
   try {
     const recent = await getTransactions(RECENT_TRANSACTION_COUNT, selectedAccountId.value)
     if (current()) transactions.value = recent
   } catch {
-    if (current()) transactionsError.value = 'We couldn’t load your recent transactions.'
+    if (current() && !quiet) transactionsError.value = 'We couldn’t load your recent transactions.'
   } finally {
     if (current()) loadingTransactions.value = false
   }
 }
 
-async function loadRecurring() {
-  loadingRecurring.value = true
+async function loadRecurring(quiet = false) {
+  quiet &&= recurringLoaded.value && !recurringError.value
+  loadingRecurring.value = !quiet
   recurringError.value = ''
   answerError.value = ''
   const accountId = selectedAccountId.value
@@ -534,8 +652,9 @@ async function loadRecurring() {
     if (!current()) return
     recurring.value = streams.slice(0, RECURRING_STREAM_COUNT)
     candidates.value = found
+    recurringLoaded.value = true
   } catch {
-    if (current()) recurringError.value = 'We couldn’t load your recurring transactions.'
+    if (current() && !quiet) recurringError.value = 'We couldn’t load your recurring transactions.'
   } finally {
     if (current()) loadingRecurring.value = false
   }
@@ -549,11 +668,13 @@ async function answerCandidate(candidate: RecurringCandidate, confirmed: boolean
   if (answeringKey.value) return
   const previous = candidate.status
   answeringKey.value = candidate.stream_id
+  justConfirmed.value = confirmed ? candidate.stream_id : undefined
   answerError.value = ''
   setStatus(candidate, confirmed === null ? 'SUGGESTED' : confirmed ? 'CONFIRMED' : 'DISMISSED')
   try {
     if (confirmed === null) await undoRecurringAnswer(candidate)
     else await answerRecurringCandidate(candidate, confirmed)
+    void refreshSidebar()
   } catch {
     if (disposed) return
     setStatus(candidate, previous)
@@ -587,6 +708,8 @@ async function finishLink(linkToken: string, failed = false) {
     await loadAccountList()
     if (disposed) return
     void loadSpendingPlan()
+    void loadBalanceHistory()
+    void refreshSidebar()
     await loadCards()
   } catch {
     if (!disposed) linkError.value = 'We couldn’t finish connecting your account. Please try again.'
@@ -601,6 +724,7 @@ function forgetOlder(itemIds: string[]) {
 
 function onOlderRemoved(itemIds: string[]) {
   forgetOlder(itemIds)
+  void refreshSidebar()
   void loadConnections()
 }
 
@@ -633,34 +757,28 @@ async function openPlaidLink() {
 </script>
 
 <template>
-  <div class="app-shell">
-    <AppSidebar />
-    <div class="home-page">
+  <div class="page">
+    <div class="home-page page-scroller">
       <main class="page-content" aria-label="Dashboard">
-        <div class="overview-heading">
-          <div class="overview-title">
-            <h1>{{ greeting }}</h1>
-          </div>
-          <div class="overview-actions">
-            <!-- Shown while loading so the header doesn't shift, but held until the linked
+        <PageHeader :title="greeting" name="Home">
+          <!-- Shown while loading so the header doesn't shift, but held until the linked
             accounts load: that load replaces the list and would drop an account linked meanwhile. -->
-            <Button
-              v-if="hasConnections || initialLoading"
-              :label="linking ? 'Connecting…' : 'Add an account'"
-              :loading="linking"
-              :disabled="linking || initialLoading"
-              :aria-busy="linking"
-              :aria-label="linking ? 'Connecting…' : 'Add an account'"
-              class="add-account-button"
-              @click="openPlaidLink"
-            >
-              <template #icon v-if="!linking">
-                <Plus :size="16" :stroke-width="1.75" aria-hidden="true" />
-              </template>
-            </Button>
-            <UserMenu />
-          </div>
-        </div>
+          <Button
+            v-if="hasConnections || initialLoading"
+            :label="linking ? 'Connecting…' : 'Add an account'"
+            :loading="linking"
+            :disabled="linking || initialLoading"
+            :aria-busy="linking"
+            :aria-label="linking ? 'Connecting…' : 'Add an account'"
+            severity="secondary"
+            class="add-account-button"
+            @click="openPlaidLink"
+          >
+            <template #icon v-if="!linking">
+              <Plus :size="16" :stroke-width="1.75" aria-hidden="true" />
+            </template>
+          </Button>
+        </PageHeader>
 
         <ReconnectNotice
           class="reconnect-notice"
@@ -720,7 +838,8 @@ async function openPlaidLink() {
             >
               <div class="balance-heading">
                 <div class="card-title-row">
-                  <h2 id="balance-heading" class="card-title">Balance</h2>
+                  <span class="tile title-tile" aria-hidden="true"><Wallet /></span>
+                  <h2 id="balance-heading" class="card-title card-label">Balance</h2>
                   <InfoTip
                     v-if="leavesOutShared"
                     label="About your balance"
@@ -729,7 +848,7 @@ async function openPlaidLink() {
                 </div>
                 <select
                   v-if="offersAccountChoice"
-                  class="account-select"
+                  class="account-select quiet-select"
                   aria-label="Account"
                   :value="selectedAccountId ?? ''"
                   :disabled="loadingAccounts"
@@ -747,48 +866,152 @@ async function openPlaidLink() {
               </div>
               <div
                 v-if="initialLoading || loadingAccounts"
+                class="balance-body"
                 role="status"
                 aria-label="Loading balances"
               >
-                <Skeleton width="min(100%, 12.5rem)" height="calc(var(--text-3xl) * 1.1)" />
+                <div>
+                  <Skeleton width="min(100%, 14rem)" height="calc(var(--text-4xl) * 1.15)" />
+                  <Skeleton
+                    class="balance-ahead-skeleton"
+                    width="min(100%, 17rem)"
+                    height="1.3125rem"
+                  />
+                </div>
+                <Skeleton class="balance-chart-skeleton" height="6rem" />
               </div>
-              <template v-else>
-                <p
-                  class="balance-amount"
-                  aria-live="polite"
-                  aria-atomic="true"
-                  :aria-label="balance == null ? 'Balance unavailable' : undefined"
+              <div v-else class="balance-body">
+                <div>
+                  <div class="balance-figure">
+                    <p
+                      class="balance-amount"
+                      aria-live="polite"
+                      aria-atomic="true"
+                      :aria-label="balance == null ? 'Balance unavailable' : undefined"
+                    >
+                      <span class="visually-hidden">{{ formatBalance(balance) }}</span>
+                      <RollingFigure
+                        :text="formatBalance(pointedDay ? pointedDay.value : balance)"
+                        :instant="pointedDay !== null"
+                      />
+                    </p>
+                    <p
+                      v-if="change && !pointedDay && Math.round(change.amount)"
+                      class="change-chip"
+                    >
+                      <span class="visually-hidden">{{ change.amount < 0 ? 'Down' : 'Up' }}</span>
+                      <component
+                        :is="change.amount < 0 ? ArrowDown : ArrowUp"
+                        :size="13"
+                        :stroke-width="2.25"
+                        :class="{ 'balance-change-up': change.amount > 0 }"
+                        aria-hidden="true"
+                      />
+                      {{ formatWholeDollars(Math.abs(change.amount)) }}
+                      <span class="chip-note">{{ recentTrend.length - 1 }} days</span>
+                    </p>
+                  </div>
+                  <p v-if="!offersAccountChoice && selectedAccountLabel" class="balance-account">
+                    {{ selectedAccountLabel }}
+                  </p>
+                  <p v-if="pointedDay" class="balance-ahead" aria-hidden="true">
+                    {{ formatDay(pointedDay.date)
+                    }}<template v-if="pointedDay.events?.length">
+                      · {{ pointedDay.events.join(', ') }}</template
+                    >
+                  </p>
+                  <Skeleton
+                    v-else-if="loadingRecurring"
+                    class="balance-ahead-skeleton"
+                    width="min(100%, 17rem)"
+                    height="1.3125rem"
+                    aria-hidden="true"
+                  />
+                  <p v-else-if="recurringError && balance != null" class="balance-ahead">
+                    We couldn’t load what’s coming up.
+                  </p>
+                  <p v-else-if="ahead" class="balance-ahead">
+                    <span v-if="ahead.hasBills">
+                      <strong>{{ formatWholeDollars(Math.abs(ahead.left)) }}</strong>
+                      {{ ahead.left < 0 ? 'short' : 'left' }} after known bills,
+                      {{
+                        ahead.payday
+                          ? `until payday ${formatDay(ahead.payday)}`
+                          : `through ${formatDay(coming[coming.length - 1]!.date)}`
+                      }}
+                    </span>
+                    <span v-else>
+                      No known bills
+                      {{
+                        ahead.payday
+                          ? `before payday ${formatDay(ahead.payday)}`
+                          : 'in the next two weeks'
+                      }}
+                    </span>
+                    <InfoTip
+                      label="About what’s ahead"
+                      text="Counts only the recurring bills and paychecks we know about, not everyday spending."
+                    />
+                  </p>
+                </div>
+                <!-- Too little history has no chart: a few days can make one bill look like a crash. -->
+                <BalanceTimeline
+                  v-if="trend"
+                  :past="trend"
+                  :coming="coming"
+                  :days="trendDays"
+                  :highlight="pointedPayment"
+                  :since="payPeriodStart"
+                  @point="pointedDay = $event"
+                />
+                <Skeleton
+                  v-else-if="loadingBalanceHistory && !balanceHistory"
+                  class="balance-chart-skeleton"
+                  height="6rem"
+                  aria-hidden="true"
+                />
+                <!-- The chart's place is kept, with why it's empty, rather than leaving a gap. -->
+                <div
+                  v-else-if="balanceHistoryFailed || (balanceHistory && balance != null)"
+                  class="balance-trend-missing"
+                  role="status"
                 >
-                  {{ formatBalance(balance) }}
-                </p>
-                <p v-if="!offersAccountChoice && selectedAccountLabel" class="balance-account">
-                  {{ selectedAccountLabel }}
-                </p>
-              </template>
+                  <template v-if="balanceHistoryFailed">
+                    <span>We couldn’t load your balance over time.</span>
+                    <Button
+                      label="Try again"
+                      severity="secondary"
+                      size="small"
+                      text
+                      @click="loadBalanceHistory"
+                    />
+                  </template>
+                  <span v-else>Your balance over time shows here after two weeks.</span>
+                </div>
+              </div>
+              <div
+                v-if="!initialLoading && !loadingAccounts && (balanceError || !accounts.length)"
+                class="account-notice"
+              >
+                <Message :severity="balanceError ? 'error' : 'secondary'">
+                  <template v-if="balanceError">{{ balanceError }}</template>
+                  <template v-else>
+                    You’re not tracking spending from any account yet.
+                    <RouterLink to="/accounts">Choose accounts</RouterLink>
+                  </template>
+                </Message>
+                <Button
+                  v-if="balanceError"
+                  label="Try again"
+                  severity="secondary"
+                  class="retry-button"
+                  @click="retryAccounts"
+                />
+              </div>
             </section>
 
-            <div
-              v-if="!initialLoading && !loadingAccounts && (balanceError || !accounts.length)"
-              class="account-notice"
-            >
-              <Message :severity="balanceError ? 'error' : 'secondary'">
-                <template v-if="balanceError">{{ balanceError }}</template>
-                <template v-else>
-                  You’re not tracking spending from any account yet.
-                  <RouterLink to="/accounts">Choose accounts</RouterLink>
-                </template>
-              </Message>
-              <Button
-                v-if="balanceError"
-                label="Try again"
-                severity="secondary"
-                class="retry-button"
-                @click="retryAccounts"
-              />
-            </div>
-
             <section
-              class="panel transactions-card"
+              class="transactions-card"
               role="region"
               aria-labelledby="recent-transactions-heading"
               :aria-busy="initialLoading || loadingTransactions"
@@ -803,7 +1026,7 @@ async function openPlaidLink() {
                   text
                   aria-haspopup="dialog"
                   class="view-all-button"
-                  @click="allTransactionsVisible = true"
+                  @click="openTransactions"
                 />
               </div>
               <div
@@ -811,7 +1034,7 @@ async function openPlaidLink() {
                 role="status"
                 aria-label="Loading recent transactions"
               >
-                <SkeletonRows :rows="5" />
+                <SkeletonRows dated :rows="RECENT_SHOWN" />
               </div>
 
               <div v-else-if="transactionsError" class="account-notice">
@@ -820,7 +1043,7 @@ async function openPlaidLink() {
                   label="Try again"
                   severity="secondary"
                   class="retry-button"
-                  @click="loadTransactions"
+                  @click="loadTransactions()"
                 />
               </div>
 
@@ -828,48 +1051,342 @@ async function openPlaidLink() {
                 No transactions yet. They’ll appear here once your bank sends them.
               </p>
 
-              <ul v-else class="transactions-list" tabindex="0" aria-label="Recent transactions">
-                <li v-for="transaction in transactions" :key="transaction.transaction_id">
+              <ul v-else class="transactions-list" aria-label="Recent transactions">
+                <li
+                  v-for="(transaction, index) in recentTransactions"
+                  :key="transaction.transaction_id"
+                >
                   <button
                     type="button"
                     class="transaction-row transaction-button"
                     aria-haspopup="dialog"
                     @click="edit(transaction)"
                   >
+                    <span class="ledger-date transaction-day">{{
+                      transaction.date === recentTransactions[index - 1]?.date
+                        ? ''
+                        : dayName(transaction)
+                    }}</span>
                     <PayeeIcon
                       class="transaction-logo"
                       :logo-url="transaction.logo_url"
                       :category="transaction.category"
+                      :category-detailed="transaction.category_detailed"
                     />
                     <span class="transaction-details">
-                      <span class="transaction-name">{{ transactionLabel(transaction) }}</span>
+                      <span class="transaction-title">
+                        <span class="transaction-name">{{ transactionLabel(transaction) }}</span>
+                        <span v-if="transaction.pending" class="transaction-pending">Pending</span>
+                      </span>
                       <span class="transaction-meta">
-                        {{ formatTransactionDate(transaction.date) }}
-                        <template v-if="transaction.pending"> · Pending</template>
-                        <template v-if="transaction.share_percent < 100">
-                          · Shared, yours {{ transaction.share_percent }}%
-                        </template>
+                        <span
+                          class="spending-swatch"
+                          :style="{ backgroundColor: bucketStyle(transaction).color }"
+                          aria-hidden="true"
+                        />
+                        <span class="transaction-meta-text"
+                          >{{ bucketStyle(transaction).label
+                          }}<template v-if="transaction.share_percent < 100">
+                            · Your {{ transaction.share_percent }}%</template
+                          ></span
+                        >
                       </span>
                     </span>
-                    <span
-                      class="transaction-amount"
-                      :class="{ 'transaction-amount-inflow': transaction.amount < 0 }"
-                    >
-                      {{ formatTransactionAmount(transaction) }}
+                    <span class="transaction-figures">
+                      <span
+                        class="transaction-amount"
+                        :class="{ 'transaction-amount-inflow': transaction.amount < 0 }"
+                      >
+                        {{ formatTransactionAmount(transaction) }}
+                      </span>
+                      <span class="transaction-date">{{ dayName(transaction) }}</span>
                     </span>
                   </button>
                 </li>
               </ul>
             </section>
+          </div>
+
+          <div class="dashboard-side">
+            <section
+              class="panel spending-card"
+              role="region"
+              aria-labelledby="spending-heading"
+              :aria-busy="initialLoading || loadingSpending"
+            >
+              <div class="card-heading">
+                <div class="card-title-row">
+                  <span class="tile title-tile" aria-hidden="true"><ChartPie /></span>
+                  <h2 id="spending-heading" class="card-title card-label">Spending</h2>
+                  <InfoTip
+                    label="About spending"
+                    text="Each purchase lands in one of your plan's four buckets: fixed costs, investments, savings or guilt-free spending. New purchases can show as “Not sorted yet” for a short time. Open a transaction to change its bucket."
+                  />
+                </div>
+                <select
+                  class="period-select quiet-select"
+                  aria-label="Spending period"
+                  :value="spendingPeriod"
+                  @change="onSpendingPeriodChange($event)"
+                >
+                  <option
+                    v-for="period in SPENDING_PERIODS"
+                    :key="period.value"
+                    :value="period.value"
+                  >
+                    {{ period.label }}
+                  </option>
+                </select>
+              </div>
+              <!-- Only the first load has nothing to show; later ones keep what's there until they land. -->
+              <div
+                v-if="(initialLoading || loadingSpending) && !spending"
+                class="spending-body"
+                role="status"
+                aria-label="Loading your spending breakdown"
+              >
+                <div class="spending-chart">
+                  <Skeleton class="spending-ring-skeleton" width="100%" height="100%" />
+                </div>
+                <ul class="spending-legend" aria-hidden="true">
+                  <li
+                    v-for="width in ['6rem', '7.5rem', '5rem', '6.5rem']"
+                    :key="width"
+                    class="spending-legend-row"
+                  >
+                    <Skeleton shape="circle" size="0.5rem" />
+                    <Skeleton :width="width" height="0.625rem" />
+                    <Skeleton class="spending-legend-amount" width="3.5rem" height="0.625rem" />
+                  </li>
+                </ul>
+                <div class="guilt-free-skeleton" aria-hidden="true">
+                  <Skeleton width="7.5rem" height="0.75rem" />
+                  <Skeleton width="9rem" height="calc(var(--text-xl) * 1.2)" />
+                  <Skeleton height="0.875rem" />
+                </div>
+              </div>
+
+              <div v-else-if="spendingError" class="account-notice">
+                <Message severity="error">{{ spendingError }}</Message>
+                <Button
+                  label="Try again"
+                  severity="secondary"
+                  class="retry-button"
+                  @click="loadSpending()"
+                />
+              </div>
+
+              <div v-else class="spending-body" :class="{ 'spending-refreshing': loadingSpending }">
+                <p v-if="needsTakeHome" class="spending-plan-prompt">
+                  <RouterLink to="/spending-plan">Add your take-home pay</RouterLink>
+                  to your plan to see how much guilt-free spending is left.
+                </p>
+                <div class="spending-chart">
+                  <SpendingRing
+                    :slices="spendingLegend"
+                    :label="`Spending by bucket for ${spendingPeriodName}`"
+                    :active="pointedBucket"
+                    @point="pointedBucket = $event"
+                  >
+                    <span class="spending-total-amount">{{
+                      formatWholeDollars(pointedEntry ? pointedEntry.amount : spendingTotal)
+                    }}</span>
+                    <span class="spending-total-label">{{
+                      pointedEntry
+                        ? pointedEntry.label
+                        : spendingPeriod === 'THIS_MONTH'
+                          ? 'out this month'
+                          : `out in ${spendingPeriodName}`
+                    }}</span>
+                  </SpendingRing>
+                </div>
+                <ul v-if="spendingEmpty" class="spending-legend">
+                  <li v-for="entry in EMPTY_BUCKETS" :key="entry.key" class="spending-legend-row">
+                    <span
+                      class="spending-swatch"
+                      :style="{ backgroundColor: entry.color }"
+                      aria-hidden="true"
+                    />
+                    <span class="spending-legend-label">{{ entry.label }}</span>
+                    <span class="spending-legend-amount spending-legend-zero">{{
+                      formatWholeDollars(0)
+                    }}</span>
+                  </li>
+                </ul>
+                <div v-if="spendingEmpty" class="spending-empty">
+                  <p>
+                    {{
+                      spendingPeriod === 'THIS_MONTH'
+                        ? `Nothing yet in ${spendingPeriodName}.`
+                        : `No spending in ${spendingPeriodName}.`
+                    }}
+                  </p>
+                  <Button
+                    v-if="spendingPeriod === 'THIS_MONTH'"
+                    label="See last month"
+                    severity="secondary"
+                    size="small"
+                    text
+                    class="spending-empty-action"
+                    @click="choosePeriod('LAST_MONTH')"
+                  />
+                </div>
+                <ul v-else class="spending-legend">
+                  <li
+                    v-for="entry in spendingLegend"
+                    :key="entry.key"
+                    :class="{ 'spending-open': isOpen(entry) }"
+                  >
+                    <button
+                      type="button"
+                      class="spending-legend-row"
+                      :aria-expanded="isOpen(entry)"
+                      :aria-controls="`spending-row-${entry.key}`"
+                      @click="toggle(entry)"
+                      @pointerenter="pointAtBucket($event, entry.key)"
+                      @pointerleave="pointedBucket = null"
+                    >
+                      <span
+                        class="spending-swatch"
+                        :style="{ backgroundColor: entry.color }"
+                        aria-hidden="true"
+                      />
+                      <span class="spending-legend-label">{{ entry.label }}</span>
+                      <ChevronDown
+                        class="spending-chevron"
+                        :size="14"
+                        :stroke-width="1.75"
+                        aria-hidden="true"
+                      />
+                      <span class="spending-legend-amount">{{
+                        formatWholeDollars(entry.amount)
+                      }}</span>
+                    </button>
+                    <div
+                      :id="`spending-row-${entry.key}`"
+                      class="spending-panel"
+                      :inert="!isOpen(entry) || undefined"
+                    >
+                      <ul class="spending-categories" :aria-label="`${entry.label} by category`">
+                        <li
+                          v-for="category in entry.categories"
+                          :key="category.category"
+                          :class="{ 'spending-open': isOpen(category) }"
+                        >
+                          <button
+                            type="button"
+                            class="spending-legend-row spending-category-row"
+                            :aria-expanded="isOpen(category)"
+                            :aria-controls="`spending-category-${entry.key}-${category.category}`"
+                            @click="toggle(category)"
+                          >
+                            <span class="spending-legend-label">{{ category.label }}</span>
+                            <ChevronDown
+                              class="spending-chevron"
+                              :size="14"
+                              :stroke-width="1.75"
+                              aria-hidden="true"
+                            />
+                            <span class="spending-legend-amount">
+                              {{ formatWholeDollars(category.amount) }}
+                            </span>
+                          </button>
+                          <div
+                            :id="`spending-category-${entry.key}-${category.category}`"
+                            class="spending-panel"
+                            :inert="!isOpen(category) || undefined"
+                          >
+                            <ul
+                              class="spending-transactions"
+                              :aria-label="`${category.label} transactions`"
+                            >
+                              <li
+                                v-for="transaction in category.transactions"
+                                :key="transaction.transaction_id"
+                              >
+                                <button
+                                  type="button"
+                                  class="spending-transaction-row transaction-button"
+                                  aria-haspopup="dialog"
+                                  @click="edit(transaction)"
+                                >
+                                  <span class="spending-transaction-name">
+                                    {{ transactionLabel(transaction) }}
+                                  </span>
+                                  <span class="spending-transaction-date">
+                                    {{ spendingDate(transaction) }}
+                                  </span>
+                                  <span class="spending-legend-amount">
+                                    {{ formatBalance(yourAmount(transaction)) }}
+                                  </span>
+                                </button>
+                              </li>
+                            </ul>
+                          </div>
+                        </li>
+                      </ul>
+                    </div>
+                  </li>
+                </ul>
+                <GuiltFreeProgress
+                  v-if="guiltFree"
+                  :guilt-free="guiltFree"
+                  :all-accounts="selectedAccountId !== undefined"
+                  :note="guiltFreeNote"
+                />
+                <div v-else-if="planFailed" class="guilt-free-missing" role="status">
+                  <span>We couldn’t load your spending plan.</span>
+                  <Button
+                    label="Try again"
+                    severity="secondary"
+                    size="small"
+                    text
+                    @click="loadSpendingPlan"
+                  />
+                </div>
+                <p v-else-if="hasSpendingPlan === false" class="guilt-free-missing">
+                  With a plan, what’s left to spend freely shows here.
+                </p>
+                <div v-else-if="guiltFreeByMonthOnly" class="guilt-free-missing">
+                  <span>Guilt-free spending is tracked by calendar month.</span>
+                  <Button
+                    label="See this month"
+                    severity="secondary"
+                    size="small"
+                    text
+                    @click="choosePeriod('THIS_MONTH')"
+                  />
+                </div>
+                <!-- Shown next to a bar kept from earlier too, so an old answer isn't taken as current. -->
+                <div
+                  v-if="guiltFreeMissing && !planFailed"
+                  class="guilt-free-missing"
+                  role="status"
+                >
+                  <span>{{
+                    guiltFree
+                      ? 'We couldn’t update your guilt-free spending left.'
+                      : 'We couldn’t work out your guilt-free spending left.'
+                  }}</span>
+                  <Button
+                    label="Try again"
+                    severity="secondary"
+                    size="small"
+                    text
+                    @click="loadGuiltFreeLeft(spendingPeriod)"
+                  />
+                </div>
+              </div>
+            </section>
 
             <section
-              class="panel recurring-card"
+              class="recurring-card"
               role="region"
               aria-labelledby="recurring-heading"
               :aria-busy="initialLoading || loadingRecurring"
             >
               <div class="card-heading">
-                <h2 id="recurring-heading" class="card-title">Recurring</h2>
+                <h2 id="recurring-heading" class="card-title">Coming up</h2>
                 <Button
                   label="View all"
                   severity="secondary"
@@ -885,7 +1402,7 @@ async function openPlaidLink() {
                 role="status"
                 aria-label="Loading recurring transactions"
               >
-                <SkeletonRows :rows="5" />
+                <SkeletonRows dated :rows="UPCOMING_SHOWN" />
               </div>
 
               <div v-else-if="recurringError" class="account-notice">
@@ -894,7 +1411,7 @@ async function openPlaidLink() {
                   label="Try again"
                   severity="secondary"
                   class="retry-button"
-                  @click="loadRecurring"
+                  @click="loadRecurring()"
                 />
               </div>
 
@@ -910,41 +1427,50 @@ async function openPlaidLink() {
                   />
                 </p>
 
-                <ul
-                  v-if="recurringList.length"
-                  class="transactions-list"
-                  tabindex="0"
-                  aria-label="Recurring transactions"
-                >
+                <ul v-if="upcoming.length" class="upcoming-list" aria-label="Coming up">
                   <li
-                    v-for="stream in recurringList"
+                    v-for="stream in upcoming"
                     :key="stream.stream_id"
-                    class="transaction-row"
+                    class="upcoming-item"
+                    @pointerenter="pointedPayment = stream.next_date"
+                    @pointerleave="pointedPayment = null"
                   >
-                    <PayeeIcon class="transaction-logo" :category="stream.category" />
-                    <span class="transaction-details">
-                      <span class="transaction-name">{{ recurringLabel(stream) }}</span>
-                      <span class="transaction-meta">
-                        {{ recurringMeta(stream) }}
-                        <template v-if="isConfirmedCandidate(stream)">
-                          · Confirmed by you ·
-                          <button
-                            type="button"
-                            class="candidate-undo hit-area"
-                            :disabled="answeringKey !== undefined"
-                            :aria-label="`Undo confirming ${recurringLabel(stream)}`"
-                            @click="answerCandidate(stream, null)"
-                          >
-                            Undo
-                          </button>
-                        </template>
-                      </span>
-                    </span>
+                    <span v-if="stream.next_date" class="ledger-date upcoming-date">{{
+                      formatTransactionDate(stream.next_date)
+                    }}</span>
+                    <PayeeIcon
+                      class="upcoming-logo"
+                      :logo-url="logos.get(stream.merchant_name ?? '') ?? null"
+                      :category="stream.category"
+                      :category-detailed="stream.category_detailed"
+                    />
+                    <span class="upcoming-name">{{ recurringLabel(stream) }}</span>
                     <span
-                      class="transaction-amount"
+                      class="upcoming-amount"
                       :class="{ 'transaction-amount-inflow': stream.amount < 0 }"
                     >
                       {{ formatStreamAmount(stream) }}
+                    </span>
+                    <span class="upcoming-meta">
+                      {{ frequencyLabel(stream.frequency)
+                      }}<template v-if="!stream.next_date && stream.last_date">
+                        · Last {{ formatTransactionDate(stream.last_date) }}</template
+                      >
+                      <span v-if="soon(stream)" class="tag" :class="`tag-${soon(stream)!.tone}`">{{
+                        soon(stream)!.text
+                      }}</span>
+                      <template v-if="isConfirmedCandidate(stream)">
+                        · Confirmed by you ·
+                        <button
+                          type="button"
+                          class="candidate-undo hit-area"
+                          :disabled="answeringKey !== undefined"
+                          :aria-label="`Undo confirming ${recurringLabel(stream)}`"
+                          @click="answerCandidate(stream, null)"
+                        >
+                          Undo
+                        </button>
+                      </template>
                     </span>
                   </li>
                 </ul>
@@ -966,13 +1492,17 @@ async function openPlaidLink() {
                       text="These have come up more than once, but not enough times to be sure they repeat."
                     />
                   </div>
-                  <ul class="transactions-list candidates-list">
+                  <ul class="candidates-list">
                     <li
                       v-for="candidate in shownCandidates"
                       :key="candidate.stream_id"
-                      class="transaction-row"
+                      class="candidate"
                     >
-                      <PayeeIcon class="transaction-logo" :category="candidate.category" />
+                      <PayeeIcon
+                        class="transaction-logo"
+                        :category="candidate.category"
+                        :category-detailed="candidate.category_detailed"
+                      />
                       <span class="transaction-details">
                         <span class="transaction-name">{{ recurringLabel(candidate) }}</span>
                         <span class="transaction-meta">
@@ -1014,272 +1544,12 @@ async function openPlaidLink() {
               </template>
             </section>
           </div>
-
-          <section
-            class="panel spending-card"
-            role="region"
-            aria-labelledby="spending-heading"
-            :aria-busy="initialLoading || loadingSpending"
-          >
-            <div class="card-heading">
-              <div class="card-title-row">
-                <h2 id="spending-heading" class="card-title">Spending</h2>
-                <InfoTip
-                  label="About spending"
-                  text="Each purchase lands in one of your plan's four buckets: fixed costs, investments, savings or guilt-free spending. New purchases can show as “Not sorted yet” for a short time. Open a transaction to change its bucket."
-                />
-              </div>
-              <select
-                class="period-select"
-                aria-label="Spending period"
-                :value="spendingPeriod"
-                @change="onSpendingPeriodChange($event)"
-              >
-                <option
-                  v-for="period in SPENDING_PERIODS"
-                  :key="period.value"
-                  :value="period.value"
-                >
-                  {{ period.label }}
-                </option>
-              </select>
-            </div>
-            <!-- Only the first load has nothing to show; later ones keep what's there until they land. -->
-            <div
-              v-if="(initialLoading || loadingSpending) && !spending"
-              class="spending-body"
-              role="status"
-              aria-label="Loading your spending breakdown"
-            >
-              <div class="spending-chart">
-                <Skeleton class="spending-ring-skeleton" width="100%" height="100%" />
-              </div>
-              <ul class="spending-legend" aria-hidden="true">
-                <li
-                  v-for="width in ['6rem', '7.5rem', '5rem']"
-                  :key="width"
-                  class="spending-legend-row"
-                >
-                  <Skeleton shape="circle" size="0.5rem" />
-                  <Skeleton :width="width" height="0.625rem" />
-                  <Skeleton class="spending-legend-amount" width="3.5rem" height="0.625rem" />
-                </li>
-              </ul>
-              <div class="guilt-free-skeleton" aria-hidden="true">
-                <span class="guilt-free-skeleton-heading">
-                  <Skeleton width="7.5rem" height="0.625rem" />
-                  <Skeleton width="4rem" height="0.75rem" />
-                </span>
-                <Skeleton height="0.375rem" border-radius="999px" />
-              </div>
-            </div>
-
-            <div v-else-if="spendingError" class="account-notice">
-              <Message severity="error">{{ spendingError }}</Message>
-              <Button
-                label="Try again"
-                severity="secondary"
-                class="retry-button"
-                @click="loadSpending"
-              />
-            </div>
-
-            <div v-else class="spending-body" :class="{ 'spending-refreshing': loadingSpending }">
-              <p v-if="needsTakeHome" class="spending-plan-prompt">
-                <RouterLink to="/spending-plan">Add your take-home pay</RouterLink>
-                to your plan to see how much guilt-free spending is left.
-              </p>
-              <div class="spending-chart">
-                <Chart
-                  type="doughnut"
-                  :data="spendingChartData"
-                  :options="spendingChartOptions"
-                  class="spending-chart-canvas"
-                  role="img"
-                  :aria-label="`Spending by bucket for ${spendingPeriodName}`"
-                />
-                <div class="spending-total">
-                  <span class="spending-total-amount">{{ formatWholeDollars(spendingTotal) }}</span>
-                  <span class="spending-total-label">{{
-                    spendingPeriod === 'THIS_MONTH'
-                      ? 'out this month'
-                      : `out in ${spendingPeriodName}`
-                  }}</span>
-                </div>
-              </div>
-              <ul v-if="spendingEmpty" class="spending-legend">
-                <li v-for="entry in EMPTY_BUCKETS" :key="entry.key" class="spending-legend-row">
-                  <span
-                    class="spending-swatch"
-                    :style="{ backgroundColor: entry.color }"
-                    aria-hidden="true"
-                  />
-                  <span class="spending-legend-label">{{ entry.label }}</span>
-                  <span class="spending-legend-amount spending-legend-zero">{{
-                    formatBalance(0)
-                  }}</span>
-                </li>
-              </ul>
-              <div v-if="spendingEmpty" class="spending-empty">
-                <p>
-                  {{
-                    spendingPeriod === 'THIS_MONTH'
-                      ? `Nothing yet in ${spendingPeriodName}.`
-                      : `No spending in ${spendingPeriodName}.`
-                  }}
-                </p>
-                <Button
-                  v-if="spendingPeriod === 'THIS_MONTH'"
-                  label="See last month"
-                  severity="secondary"
-                  size="small"
-                  text
-                  class="spending-empty-action"
-                  @click="choosePeriod('LAST_MONTH')"
-                />
-              </div>
-              <ul v-else class="spending-legend">
-                <li
-                  v-for="entry in spendingLegend"
-                  :key="entry.key"
-                  :class="{ 'spending-open': isOpen(entry) }"
-                >
-                  <button
-                    type="button"
-                    class="spending-legend-row"
-                    :aria-expanded="isOpen(entry)"
-                    :aria-controls="`spending-row-${entry.key}`"
-                    @click="toggle(entry)"
-                  >
-                    <span
-                      class="spending-swatch"
-                      :style="{ backgroundColor: entry.color }"
-                      aria-hidden="true"
-                    />
-                    <span class="spending-legend-label">{{ entry.label }}</span>
-                    <span class="spending-legend-amount">{{ formatBalance(entry.amount) }}</span>
-                    <ChevronDown
-                      class="spending-chevron"
-                      :size="14"
-                      :stroke-width="1.75"
-                      aria-hidden="true"
-                    />
-                  </button>
-                  <div
-                    :id="`spending-row-${entry.key}`"
-                    class="spending-panel"
-                    :inert="!isOpen(entry) || undefined"
-                  >
-                    <ul class="spending-categories" :aria-label="`${entry.label} by category`">
-                      <li
-                        v-for="category in entry.categories"
-                        :key="category.category"
-                        :class="{ 'spending-open': isOpen(category) }"
-                      >
-                        <button
-                          type="button"
-                          class="spending-legend-row spending-category-row"
-                          :aria-expanded="isOpen(category)"
-                          :aria-controls="`spending-category-${entry.key}-${category.category}`"
-                          @click="toggle(category)"
-                        >
-                          <span class="spending-legend-label">{{ category.label }}</span>
-                          <span class="spending-legend-amount">
-                            {{ formatBalance(category.amount) }}
-                          </span>
-                          <ChevronDown
-                            class="spending-chevron"
-                            :size="14"
-                            :stroke-width="1.75"
-                            aria-hidden="true"
-                          />
-                        </button>
-                        <div
-                          :id="`spending-category-${entry.key}-${category.category}`"
-                          class="spending-panel"
-                          :inert="!isOpen(category) || undefined"
-                        >
-                          <ul
-                            class="spending-transactions"
-                            :aria-label="`${category.label} transactions`"
-                          >
-                            <li
-                              v-for="transaction in category.transactions"
-                              :key="transaction.transaction_id"
-                            >
-                              <button
-                                type="button"
-                                class="spending-transaction-row transaction-button"
-                                aria-haspopup="dialog"
-                                @click="edit(transaction)"
-                              >
-                                <span class="spending-transaction-name">
-                                  {{ transactionLabel(transaction) }}
-                                </span>
-                                <span class="spending-transaction-date">
-                                  {{ spendingDate(transaction) }}
-                                </span>
-                                <span class="spending-legend-amount">
-                                  {{ formatBalance(yourAmount(transaction)) }}
-                                </span>
-                              </button>
-                            </li>
-                          </ul>
-                        </div>
-                      </li>
-                    </ul>
-                  </div>
-                </li>
-              </ul>
-              <GuiltFreeProgress
-                v-if="guiltFree"
-                :guilt-free="guiltFree"
-                :all-accounts="selectedAccountId !== undefined"
-                :note="guiltFreeNote"
-              />
-              <div v-else-if="planFailed" class="guilt-free-missing" role="status">
-                <span>We couldn’t load your spending plan.</span>
-                <Button
-                  label="Try again"
-                  severity="secondary"
-                  size="small"
-                  text
-                  @click="loadSpendingPlan"
-                />
-              </div>
-              <div v-else-if="guiltFreeByMonthOnly" class="guilt-free-missing">
-                <span>Guilt-free spending is tracked by calendar month.</span>
-                <Button
-                  label="See this month"
-                  severity="secondary"
-                  size="small"
-                  text
-                  @click="choosePeriod('THIS_MONTH')"
-                />
-              </div>
-              <!-- Shown next to a bar kept from earlier too, so an old answer isn't taken as current. -->
-              <div v-if="guiltFreeMissing && !planFailed" class="guilt-free-missing" role="status">
-                <span>{{
-                  guiltFree
-                    ? 'We couldn’t update your guilt-free spending left.'
-                    : 'We couldn’t work out your guilt-free spending left.'
-                }}</span>
-                <Button
-                  label="Try again"
-                  severity="secondary"
-                  size="small"
-                  text
-                  @click="loadGuiltFreeLeft(spendingPeriod)"
-                />
-              </div>
-            </div>
-          </section>
         </div>
 
         <section v-else class="panel account-prompt" aria-labelledby="account-prompt-heading">
           <div class="account-prompt-content">
             <div class="account-icon" aria-hidden="true">
-              <Landmark :size="22" :stroke-width="1.5" />
+              <Landmark :size="24" :stroke-width="1.75" />
             </div>
             <h2 id="account-prompt-heading">Add your first account</h2>
             <p>Connect a bank or credit card to see your balance, spending and bills here.</p>
@@ -1314,19 +1584,19 @@ async function openPlaidLink() {
       v-model:visible="allTransactionsVisible"
       :account-id="selectedAccountId"
       :account-label="selectedAccountLabel"
-      @changed="loadCards"
+      @changed="loadCards()"
     />
     <RecurringDialog
       v-model:visible="allRecurringVisible"
       :start-on="recurringStartTab"
       :account-id="selectedAccountId"
       :account-label="selectedAccountLabel"
-      @changed="loadCards"
+      @changed="loadCards()"
     />
     <TransactionEditor
       v-model:visible="editorVisible"
       :transaction="editing"
-      @changed="loadCards"
+      @changed="loadCards()"
     />
 
     <SpendingPlanDialog
@@ -1338,10 +1608,8 @@ async function openPlaidLink() {
 </template>
 
 <style scoped>
-.app-shell {
-  display: flex;
-  align-items: stretch;
-  height: 100svh;
+.page-content > :deep(.page-header) {
+  margin-bottom: 1.25rem;
 }
 
 .home-page {
@@ -1359,29 +1627,14 @@ async function openPlaidLink() {
   flex-direction: column;
   width: 100%;
   min-height: 0;
-  padding: 1.25rem 1.5rem 1.5rem 0;
-}
-
-.overview-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  min-height: var(--app-control-height);
-  margin-bottom: 1.125rem;
+  max-width: 84rem;
+  margin-inline: auto;
+  padding: var(--app-page-padding);
 }
 
 .reconnect-notice,
 .same-institution-notice {
-  margin-bottom: 1.125rem;
-}
-
-.overview-actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0.75rem;
+  margin-bottom: 1.25rem;
 }
 
 .plan-todo {
@@ -1411,8 +1664,8 @@ async function openPlaidLink() {
 
 .plan-todo h2 {
   font-size: var(--text-md);
-  font-weight: 550;
-  letter-spacing: -0.02em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .plan-todo p {
@@ -1421,66 +1674,105 @@ async function openPlaidLink() {
   font-size: var(--text-base);
 }
 
+/* Two columns that each run at their own length: money you have and spent, then what it's for and next. */
 .dashboard-grid {
   display: grid;
-  flex: 1;
-  grid-template-columns: minmax(0, 1.2fr) minmax(18rem, 0.8fr);
-  align-items: stretch;
-  gap: 1rem;
-  min-height: 0;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 1.25rem;
 }
 
-.dashboard-main {
+.dashboard-main,
+.dashboard-side {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 1.25rem;
   min-width: 0;
-  min-height: 0;
-}
-
-.dashboard-main > .account-notice {
-  margin-top: 0;
 }
 
 .balance-card,
-.transactions-card,
 .recurring-card,
 .spending-card,
+.transactions-card,
 .account-prompt {
   padding: 1.125rem 1.25rem 1.25rem;
 }
 
-.balance-card {
-  flex: none;
+.transactions-card {
+  padding-bottom: 0.75rem;
 }
 
-.transactions-card,
-.recurring-card {
-  display: flex;
-  flex-direction: column;
-  flex: none;
+.balance-card,
+.transactions-card {
+  container-type: inline-size;
+}
+
+@media (min-width: 901px) {
+  .balance-card,
+  .spending-card {
+    min-height: 21.75rem;
+  }
+  .balance-card {
+    display: flex;
+    flex-direction: column;
+  }
+  .balance-body {
+    flex: 1;
+    align-content: space-between;
+  }
+}
+/* The figure, over the month behind it. */
+.balance-body {
+  display: grid;
+  gap: 1.25rem;
 }
 
 .spending-card {
   display: flex;
   flex-direction: column;
-  /* As tall as its content, so the guilt-free bar at its foot isn't left below empty space. */
-  align-self: start;
-  gap: 0.25rem;
+  gap: 0.75rem;
   min-width: 0;
-  min-height: 0;
-  max-height: 100%;
   container-type: inline-size;
 }
 
 .spending-body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  /* Anchored to the top, so opening a bucket adds rows below without moving the chart. */
-  justify-content: flex-start;
-  gap: 1.25rem;
-  min-height: 0;
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+  align-items: start;
+  gap: 1.5rem 2rem;
+  padding-top: 0.25rem;
+}
+
+.spending-body > :not(.spending-chart, .spending-legend) {
+  grid-column: 1 / -1;
+}
+
+/* Lines the closed rows up with the middle of the ring. */
+.spending-body > .spending-legend {
+  padding-top: 0;
+}
+
+/* A smaller ring on small laptops, so bucket names still fit beside it. */
+@container (max-width: 28rem) {
+  .spending-body {
+    grid-template-columns: 8rem minmax(0, 1fr);
+    column-gap: 1.25rem;
+  }
+}
+
+@container (max-width: 25rem) {
+  .spending-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .spending-body > .spending-chart {
+    width: 10.5rem;
+    margin: 0.5rem auto 0;
+  }
+
+  .spending-body > .spending-legend {
+    padding-top: 0;
+  }
 }
 
 /* Dimmed while another period or account loads, rather than giving way to a placeholder. */
@@ -1490,79 +1782,110 @@ async function openPlaidLink() {
 }
 
 .spending-chart {
-  position: relative;
-  flex: none;
-  width: min(22rem, 85cqi, 100%);
   aspect-ratio: 1;
-  height: auto;
-  margin: 0.5rem auto 0;
 }
 
 /* Stands in for the guilt-free bar at the card's foot while it loads. */
 .guilt-free-skeleton {
   display: grid;
-  gap: 0.75rem;
+  gap: 0.875rem;
   padding-top: 1rem;
   border-top: 1px solid var(--app-divider);
-}
-
-.guilt-free-skeleton-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-/* Placeholder rows as tall as the loaded rows, so the cards below don't move when data lands. */
-.transactions-card :deep(.skeleton-row) {
-  min-height: 3.75rem;
-}
-
-.recurring-card :deep(.skeleton-row) {
-  min-height: 3.25rem;
-}
-
-@media (max-width: 640px) {
-  .transactions-card :deep(.skeleton-row),
-  .recurring-card :deep(.skeleton-row) {
-    min-height: 3.75rem;
-  }
 }
 
 /* A ring the size of the chart's, while the first breakdown loads. */
 .spending-ring-skeleton {
   border-radius: 50%;
-  mask: radial-gradient(closest-side, transparent 76%, #000 76.5%);
-}
-
-.spending-chart-canvas,
-.spending-chart-canvas :deep(canvas) {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.spending-total {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  pointer-events: none;
+  mask: radial-gradient(closest-side, transparent 85%, #000 85.5%);
 }
 
 .spending-total-amount {
-  font-size: var(--text-2xl);
-  font-weight: 550;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.025em;
 }
 
 .spending-total-label {
+  max-width: 6rem;
   color: var(--app-text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.title-tile {
+  margin-right: 0.25rem;
+}
+
+.balance-amount {
+  overflow-wrap: anywhere;
+  /* Smaller only when a long balance wouldn't fit on one line of a narrow card. */
+  font-size: min(var(--text-4xl), 14cqi);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.balance-ahead {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  /* As tall as the info button, so pointing along the chart doesn't move it. */
+  min-height: 1.3125rem;
+  margin-top: 0.375rem;
+  color: var(--app-text-secondary);
+  font-size: var(--text-base);
+}
+
+.balance-ahead strong {
+  color: var(--app-text);
+  font-weight: 600;
+}
+
+.balance-ahead-skeleton {
+  margin-top: 0.375rem;
+}
+
+.balance-figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+
+.change-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem;
   font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.3;
+  background: var(--app-inset);
+  border-radius: var(--app-radius-chip);
+}
+.chip-note {
+  color: var(--app-text-secondary);
+  font-weight: 400;
+}
+.tag {
+  margin-left: 0.25rem;
+  padding: 0.0625rem 0.375rem;
+  font-weight: 500;
+  border-radius: 0.3125rem;
+}
+.tag-later {
+  color: var(--app-text-secondary);
+  background: var(--app-inset);
+}
+.tag-soon {
+  color: var(--app-soon);
+  background: var(--app-soon-surface);
+}
+.tag-pay {
+  color: var(--app-success);
+  background: var(--app-success-surface);
 }
 
 /* Holds the guilt-free bar's place at the foot of the card when it can't show. */
@@ -1584,32 +1907,24 @@ async function openPlaidLink() {
   margin-right: -0.5rem;
 }
 
-/* Opened buckets scroll within the card instead of stretching it. */
 .spending-legend {
   display: grid;
   /* One column that never grows past the card, so a long payee name truncates instead. */
   grid-template-columns: minmax(0, 1fr);
-  flex: 0 1 auto;
   align-content: start;
   gap: 0.125rem;
-  min-height: 0;
+  min-width: 0;
   margin: 0;
-  padding: 0 0.25rem 0 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  padding: 0;
   list-style: none;
-  /* Room for the scrollbar up front, so amounts don't shift when the list starts scrolling. */
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: var(--app-scrollbar-thumb) transparent;
 }
 
 .spending-legend-row {
   display: flex;
   align-items: center;
-  gap: 0.625rem;
+  gap: 0.5rem;
   width: 100%;
-  min-height: 1.75rem;
+  min-height: 2rem;
   padding: 0;
   color: inherit;
   font: inherit;
@@ -1628,7 +1943,16 @@ async function openPlaidLink() {
 .spending-chevron {
   flex: none;
   color: var(--app-text-secondary);
-  transition: transform 120ms cubic-bezier(0.2, 0, 0, 1);
+  transition:
+    transform 120ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 120ms ease;
+}
+
+/* With a mouse the arrows wait until a row is pointed at; touch and keyboard always see them. */
+@media (hover: hover) and (pointer: fine) {
+  .spending-legend-row:not(:hover, :focus-visible, [aria-expanded='true']) .spending-chevron {
+    opacity: 0;
+  }
 }
 
 .spending-open > .spending-legend-row .spending-chevron {
@@ -1675,8 +1999,15 @@ async function openPlaidLink() {
   gap: 0.125rem;
   margin: 0;
   /* Lines category names up with the bucket name, past the swatch. */
-  padding: 0 0 0.375rem 1.125rem;
+  padding: 0 0 0.5rem 1rem;
   list-style: none;
+}
+
+.spending-legend > li > .spending-legend-row > .spending-legend-label,
+.spending-legend > li > .spending-legend-row > .spending-legend-amount,
+li.spending-legend-row > .spending-legend-label,
+li.spending-legend-row > .spending-legend-amount {
+  font-size: var(--text-base);
 }
 
 .spending-category-row {
@@ -1693,21 +2024,28 @@ async function openPlaidLink() {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   margin: 0;
-  /* Amounts line up with the category amounts, left of the chevron column. */
-  padding: 0 1.5rem 0.25rem 0.75rem;
+  padding: 0 0 0.25rem 0.75rem;
   list-style: none;
 }
 
 /* Without buckets, transactions sit right under a top row, so indent past its swatch too. */
 .spending-legend > li > .spending-panel > .spending-transactions {
-  padding-left: 1.875rem;
+  padding-left: 1.75rem;
 }
 
 .spending-transaction-row {
   display: flex;
   align-items: baseline;
   gap: 0.5rem;
-  min-height: 1.375rem;
+  min-height: 1.5rem;
+}
+
+/*
+ * Over the button reset below, which would put the name at body size beside a caption amount. The
+ * browser's own button padding would also pull the amount in from the others' right edge.
+ */
+.spending-transaction-row.transaction-button {
+  padding: 0;
   font-size: var(--text-xs);
 }
 
@@ -1785,23 +2123,7 @@ li.spending-legend-row {
   margin-right: -0.5rem;
 }
 
-.period-select {
-  max-width: 10rem;
-  appearance: none;
-  padding: 0.375rem 1.75rem 0.375rem 0.625rem;
-  color: var(--app-text);
-  background-color: var(--app-surface);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23666666' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-position: right 0.4rem center;
-  background-repeat: no-repeat;
-  border: 1px solid var(--app-control-border);
-  border-radius: var(--app-radius-chip);
-  box-shadow: var(--app-shadow-xs);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 500;
-}
-
+/* What a card covers, said quietly in its corner until it's pointed at. */
 .spending-plan-prompt {
   margin: 0;
   color: var(--app-text-secondary);
@@ -1838,25 +2160,7 @@ li.spending-legend-row {
 .card-title-row {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
-}
-
-.account-select {
-  min-width: 11rem;
-  max-width: 16rem;
-  appearance: none;
-  padding: 0.375rem 1.75rem 0.375rem 0.625rem;
-  color: var(--app-text);
-  background-color: var(--app-surface);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23666666' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-position: right 0.4rem center;
-  background-repeat: no-repeat;
-  border: 1px solid var(--app-control-border);
-  border-radius: var(--app-radius-chip);
-  box-shadow: var(--app-shadow-xs);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 500;
+  gap: 0.25rem;
 }
 
 .transactions-empty {
@@ -1866,35 +2170,98 @@ li.spending-legend-row {
 }
 
 .transactions-list {
-  display: grid;
-  align-content: start;
-  margin: 1rem 0 0;
-  padding: 0 0.25rem 0.25rem 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  margin: 0.5rem -0.75rem 0;
+  padding: 0;
   list-style: none;
-  scrollbar-width: thin;
-  scrollbar-color: var(--app-scrollbar-thumb) transparent;
 }
 
-.transactions-card .transactions-list,
-.transactions-card :deep(.skeleton-rows) {
-  max-height: 18rem;
+/* Placeholders line up with the rows that replace them. */
+.transactions-card :deep(.skeleton-row) {
+  min-height: 3.25rem;
 }
 
-.recurring-card .transactions-list,
-.recurring-card :deep(.skeleton-rows) {
-  max-height: 13.5rem;
+.transactions-card :deep(.skeleton-row)::after {
+  display: none;
 }
 
-/* Placeholder rows fill the list's height and are cut off where it scrolls. */
-:deep(.skeleton-rows) {
+.recurring-card :deep(.skeleton-row) {
+  min-height: 3.25rem;
+}
+
+.recurring-card :deep(.skeleton-row)::after {
+  display: none;
+}
+
+.upcoming-list {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.upcoming-item {
+  display: grid;
+  grid-template:
+    'date logo name amount' auto 'date logo meta amount' auto / auto auto minmax(0, 1fr)
+    auto;
+  align-content: center;
+  align-items: center;
+  column-gap: 0.75rem;
+  min-height: 3.25rem;
+}
+
+.upcoming-date {
+  grid-area: date;
+  width: 2.75rem;
+}
+
+.upcoming-logo {
+  grid-area: logo;
+}
+
+.ledger-date {
+  color: var(--app-text-secondary);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.transaction-day {
+  display: none;
+}
+.transactions-card .card-heading,
+.recurring-card .card-heading {
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--app-divider);
+}
+.transactions-list :deep(.payee-icon-fallback),
+.candidates-list :deep(.payee-icon-fallback) {
+  background: var(--app-surface);
+  box-shadow: 0 0 0 1px var(--app-divider);
+}
+
+.upcoming-name {
+  grid-area: name;
   overflow: hidden;
+  font-size: var(--text-base);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.upcoming-amount {
+  grid-area: amount;
+  font-size: var(--text-base);
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+
+.upcoming-meta {
+  grid-area: meta;
+  color: var(--app-text-secondary);
+  font-size: var(--text-xs);
 }
 
 .candidates {
-  margin-top: 1rem;
-  padding-top: 0.875rem;
+  margin-top: 0.75rem;
+  padding-top: 1rem;
   border-top: 1px solid var(--app-divider);
 }
 
@@ -1911,10 +2278,17 @@ li.spending-legend-row {
   gap: 0.25rem;
 }
 
-.recurring-card .candidates-list {
-  max-height: none;
-  margin-top: 0.25rem;
-  overflow: visible;
+.candidates-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.candidate {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.25rem;
 }
 
 .candidates-more {
@@ -1948,32 +2322,52 @@ li.spending-legend-row {
   margin-top: 0.75rem;
 }
 
-.transactions-list::-webkit-scrollbar {
-  width: 0.375rem;
-}
-
-.transactions-list::-webkit-scrollbar-thumb {
-  background: var(--app-scrollbar-thumb);
-  border-radius: 999px;
-}
-
 .transaction-row {
-  position: relative;
   display: flex;
   align-items: center;
   gap: 0.75rem;
   min-height: 3.25rem;
-  padding: 0.625rem 0;
+  padding: 0.5rem 0.75rem;
 }
 
-.transaction-row:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 2.75rem;
-  height: 1px;
-  background: var(--app-divider);
+.transactions-card :deep(.skeleton-date) {
+  display: none;
+}
+
+/* With room, a transaction is a single line: who, which bucket, when, how much. */
+@container (min-width: 36rem) {
+  .transactions-list .transaction-row {
+    display: grid;
+    grid-template-columns: 4.75rem 2rem minmax(0, 1.3fr) minmax(0, 1fr) 6rem;
+  }
+
+  .transactions-list .transaction-day {
+    display: block;
+  }
+
+  .transactions-list .transaction-details,
+  .transactions-list .transaction-figures {
+    display: contents;
+  }
+
+  .transactions-list .transaction-meta,
+  .transactions-list .transaction-date {
+    font-size: var(--text-sm);
+  }
+
+  .transactions-list .transaction-figures .transaction-date {
+    display: none;
+  }
+
+  .transactions-list .transaction-amount {
+    order: 2;
+    justify-self: end;
+  }
+
+  .transactions-card :deep(.skeleton-date) {
+    display: block;
+    width: 4.75rem;
+  }
 }
 
 /* A transaction opens its editor, so it's a button that still looks like a list row. */
@@ -1989,25 +2383,29 @@ li.spending-legend-row {
   border-radius: var(--app-radius-chip);
 }
 
-.transaction-button:hover .transaction-name,
-.transaction-button:hover .spending-transaction-name {
-  text-decoration: underline;
-  text-underline-offset: 2px;
+.transactions-list .transaction-button {
+  border-radius: var(--app-radius-control);
+  transition: background-color 120ms ease;
+}
+
+@media (hover: hover) {
+  .transactions-list .transaction-button:hover {
+    background: var(--app-inset-hover);
+  }
+
+  .transactions-list .transaction-button:hover :deep(.payee-icon-fallback) {
+    background: var(--app-surface);
+  }
+
+  .spending-transaction-row:hover .spending-transaction-name {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
 }
 
 .transaction-button:focus-visible {
   outline: 2px solid var(--app-text);
   outline-offset: 2px;
-}
-
-.transactions-list > li:not(:last-child) > .transaction-button::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 2.75rem;
-  height: 1px;
-  background: var(--app-divider);
 }
 
 .transaction-details {
@@ -2025,9 +2423,45 @@ li.spending-legend-row {
   white-space: nowrap;
 }
 
-.transaction-meta {
+.transaction-title,
+.transaction-button .transaction-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.transaction-pending {
+  flex: none;
+  padding: 0 0.375rem;
+  color: var(--app-text-secondary);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  line-height: 1.6;
+  background: var(--app-inset);
+  border-radius: calc(var(--app-radius-chip) / 2);
+}
+
+.transaction-meta,
+.transaction-date {
   color: var(--app-text-secondary);
   font-size: var(--text-xs);
+}
+
+.transaction-meta-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The amount over its date, both ending at the card's edge. */
+.transaction-figures {
+  display: grid;
+  flex: none;
+  gap: 0.0625rem;
+  justify-items: end;
+  margin-left: auto;
+  white-space: nowrap;
 }
 
 .transaction-amount {
@@ -2044,20 +2478,44 @@ li.spending-legend-row {
   color: var(--app-success);
 }
 
-.balance-amount {
-  overflow-wrap: anywhere;
-  color: var(--app-text);
-  font-size: var(--text-3xl);
-  font-weight: 550;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.1;
-  letter-spacing: -0.025em;
-}
-
 .balance-account {
   margin-top: 0.375rem;
   color: var(--app-text-secondary);
   font-size: var(--text-base);
+}
+
+.balance-change-up {
+  color: var(--app-success);
+}
+
+/* As tall as the chart it stands in for, with the chart's dots fading in above the message. */
+.balance-trend-missing {
+  position: relative;
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  min-height: 6rem;
+  color: var(--app-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.balance-trend-missing::before {
+  position: absolute;
+  inset: 0 0 2.25rem;
+  content: '';
+  background: radial-gradient(circle, var(--app-dot) 0.125rem, transparent 0.15rem) left bottom /
+    0.4375rem 0.4375rem round;
+  mask: linear-gradient(transparent, #000);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .retry-button {
@@ -2090,8 +2548,8 @@ li.spending-legend-row {
 
 .account-prompt h2 {
   font-size: var(--text-xl);
-  font-weight: 550;
-  letter-spacing: -0.04em;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
 .account-prompt p {
@@ -2144,109 +2602,54 @@ li.spending-legend-row {
 }
 
 @media (max-width: 900px) {
-  .app-shell {
-    height: auto;
-    min-height: 100svh;
-  }
-
   .dashboard-grid {
-    grid-template-columns: 1fr;
-    align-items: start;
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .transactions-card,
-  .recurring-card,
-  .spending-card,
-  .account-prompt {
-    flex: none;
-    overflow: visible;
+  /* One column, with what's left to spend ahead of the lists. */
+  .dashboard-main,
+  .dashboard-side {
+    display: contents;
+  }
+
+  .transactions-card {
+    order: 1;
+  }
+
+  .recurring-card {
+    order: 2;
   }
 
   .page-content {
     padding: 1.25rem 1.25rem calc(var(--app-tabbar-height) + env(safe-area-inset-bottom) + 1.5rem);
   }
-
-  .overview-heading {
-    margin-bottom: 1.25rem;
-  }
 }
 
 @media (max-width: 640px) {
-  /* The greeting keeps the row, with adding an account shrunk to an icon beside the avatar. */
-  .overview-heading {
-    flex-wrap: nowrap;
-    margin-bottom: 1.25rem;
+  /* The chart has bigger dots here, so it's taller. */
+  .balance-chart-skeleton {
+    height: 8.25rem !important;
   }
 
-  .overview-title {
-    min-width: 0;
-  }
-
-  .overview-actions {
-    gap: 0.5rem;
-  }
-
-  .add-account-button {
-    width: 2.5rem;
-    height: 2.5rem;
-    padding: 0;
-    border-radius: 50%;
-  }
-
-  .add-account-button :deep(.p-button-label) {
-    display: none;
-  }
-
-  /*
-   * A list that scrolls inside a page that scrolls is awkward on a phone, so each list shows its
-   * first few rows in full and View all opens the rest.
-   */
-  .transactions-list,
-  .transactions-card .transactions-list,
-  .recurring-card .transactions-list,
-  .recurring-card .candidates-list {
-    max-height: none;
-    padding-right: 0;
-    overflow: visible;
-  }
-
-  .transactions-card :deep(.skeleton-rows),
-  .recurring-card :deep(.skeleton-rows) {
-    max-height: none;
-  }
-
-  :deep(.skeleton-row:nth-child(n + 6)) {
-    display: none;
-  }
-
-  .transactions-card .transactions-list > li:nth-child(n + 6),
-  .recurring-card .transactions-list:not(.candidates-list) > li:nth-child(n + 6) {
-    display: none;
-  }
-
-  .transactions-list > li:nth-child(5) > .transaction-button::after,
-  .recurring-card .transactions-list:not(.candidates-list) > li:nth-child(5)::after {
-    display: none;
-  }
-
-  .transaction-row {
-    min-height: 3.5rem;
-  }
-
-  .account-select {
-    min-width: 0;
-    max-width: 12rem;
-  }
-
-  .balance-card,
+  /* Lists run the width of the page, as everywhere on phones. */
   .transactions-card,
-  .recurring-card,
-  .spending-card {
-    padding: 1.125rem 1.125rem 1.25rem;
+  .recurring-card {
+    padding-inline: 0;
   }
 
-  .spending-chart {
-    width: min(100%, 18rem);
+  /* Phones show fewer; View all opens the rest. */
+  .transactions-card .transactions-list > li:nth-child(n + 6),
+  .transactions-card :deep(.skeleton-row:nth-child(n + 6)) {
+    display: none;
+  }
+
+  /* The button drops under the text, which would otherwise wrap into a narrow column. */
+  .plan-todo {
+    flex-wrap: wrap;
+  }
+
+  .plan-todo .p-button {
+    width: 100%;
   }
 
   .account-prompt {

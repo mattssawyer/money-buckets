@@ -47,8 +47,8 @@ const SOURCE_GAP = 2
  * The bands fan apart as they reach their buckets, far enough that each label's two lines fit
  * beside even a thin band, with the widest break before what's left.
  */
-const TARGET_GAP = 22
-const REST_GAP = 28
+const TARGET_GAP = 28
+const REST_GAP = 32
 
 const flow = FLOW - SOURCE_GAP * (BRANCHES.length - 1)
 const targetHeight = flow + TARGET_GAP * (BRANCHES.length - 2) + REST_GAP
@@ -197,7 +197,6 @@ const sourceLabelStyle = {
   color: var(--app-text);
   font-size: var(--text-md);
   font-weight: 500;
-  letter-spacing: -0.01em;
 }
 
 .flow-label-range {
@@ -209,6 +208,18 @@ const sourceLabelStyle = {
 /* What's left is the point of the plan. */
 .flow-label-rest .flow-label-name {
   font-weight: 600;
+}
+
+/* On a phone the drawing shrinks, so its labels do too, or they'd run past the card's edges. */
+@media (max-width: 480px) {
+  .flow-label-name {
+    font-size: 0.875rem;
+  }
+
+  .flow-label-range,
+  .flow-source-label {
+    font-size: 0.75rem;
+  }
 }
 
 /*

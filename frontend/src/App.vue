@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onUnmounted, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
+import AppFrame from './components/AppFrame.vue'
 import BootSkeleton from './components/BootSkeleton.vue'
 import SignInPage from './views/SignInPage.vue'
 import { setAccessTokenProvider } from './api/client'
@@ -41,6 +42,7 @@ watch(
   <RouterView v-if="routerReady && route.meta.public" />
   <template v-else-if="isLoaded && routerReady">
     <SignInPage v-if="!isSignedIn" />
+    <AppFrame v-else-if="onboardingChecked && route.meta.framed" />
     <RouterView v-else-if="onboardingChecked" />
     <BootSkeleton v-else :home="route.name === 'home'" />
   </template>

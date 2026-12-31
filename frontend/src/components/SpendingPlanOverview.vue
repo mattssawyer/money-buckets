@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Pencil, RotateCcw } from '@lucide/vue'
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import Button from 'primevue/button'
 import { formatPlanAmount } from '../spendingPlan/money'
 import {
@@ -12,12 +13,12 @@ import {
   type PlanLineDraft,
   type Target,
 } from '../spendingPlan/plan'
+import { BUCKET_ICONS } from './bucketIcons'
 import type { SavedPlan } from '../spendingPlan/savedPlan'
 
 const props = defineProps<{ plan: SavedPlan }>()
 
 const emit = defineEmits<{
-  edit: []
   /** Edit the plan, starting at the buffer's percent. */
   editBuffer: []
   startOver: []
@@ -77,20 +78,6 @@ function plannedLines(lines: PlanLineDraft[]) {
 
 <template>
   <div class="plan-overview">
-    <div class="overview-actions">
-      <p class="saved-on">Saved {{ savedOn }}</p>
-      <Button label="Start over" severity="secondary" text @click="emit('startOver')">
-        <template #icon>
-          <RotateCcw :size="15" :stroke-width="1.75" aria-hidden="true" />
-        </template>
-      </Button>
-      <Button label="Edit plan" severity="secondary" aria-haspopup="dialog" @click="emit('edit')">
-        <template #icon>
-          <Pencil :size="15" :stroke-width="1.75" aria-hidden="true" />
-        </template>
-      </Button>
-    </div>
-
     <section class="panel summary-panel" aria-labelledby="plan-income-heading">
       <div class="income">
         <h2 id="plan-income-heading">Monthly income</h2>
@@ -123,11 +110,7 @@ function plannedLines(lines: PlanLineDraft[]) {
         <li v-for="segment in segments" :key="segment.id" class="legend-item">
           <span class="swatch" :style="{ background: segment.color }" aria-hidden="true" />
           <span class="legend-title">{{ segment.title }}</span>
-          <span
-            class="legend-amount"
-            :class="{ 'legend-over': segment.flagged }"
-            :aria-label="`${segment.title} amount`"
-          >
+          <span class="legend-amount" :aria-label="`${segment.title} amount`">
             {{ segment.amount == null ? '—' : formatPlanAmount(segment.amount) }}
           </span>
           <span class="legend-meta">
@@ -136,7 +119,9 @@ function plannedLines(lines: PlanLineDraft[]) {
               class="legend-share"
               :class="{ 'legend-over': segment.flagged }"
             >
-              {{ segment.share }}%<template v-if="segment.flagged"> · over target</template>
+              {{ segment.share }}%<template v-if="segment.flagged">
+                · over {{ segment.id === 'guiltFree' ? 'income' : 'target' }}</template
+              >
             </span>
             <span>{{ targetLabel(segment.target) }}</span>
           </span>
@@ -148,12 +133,14 @@ function plannedLines(lines: PlanLineDraft[]) {
       <section
         v-for="bucket in BUCKET_IDS"
         :key="bucket"
-        class="panel bucket-card"
+        class="bucket-card"
         :aria-labelledby="`overview-${bucket}-heading`"
       >
         <header class="bucket-header">
           <h2 :id="`overview-${bucket}-heading`" class="bucket-title">
-            <span class="swatch" :style="{ background: PLAN_COLORS[bucket] }" aria-hidden="true" />
+            <span class="tile" :style="{ '--tile': PLAN_COLORS[bucket] }" aria-hidden="true">
+              <component :is="BUCKET_ICONS[bucket]" />
+            </span>
             {{ PLAN_TITLES[bucket] }}
           </h2>
           <span class="bucket-total">{{
@@ -191,7 +178,7 @@ function plannedLines(lines: PlanLineDraft[]) {
             >
               <span class="line-name">
                 Miscellaneous buffer ({{ plan.bufferPercent }}%)
-                <Pencil :size="13" :stroke-width="1.75" aria-hidden="true" />
+                <Pencil :size="14" :stroke-width="1.75" aria-hidden="true" />
               </span>
               <span class="line-amount">{{ formatPlanAmount(evaluation.buffer) }}</span>
             </button>
@@ -200,6 +187,18 @@ function plannedLines(lines: PlanLineDraft[]) {
         <p v-else class="bucket-empty">Nothing planned yet.</p>
       </section>
     </div>
+
+    <footer class="overview-footer">
+      <p class="saved-on">
+        Saved {{ savedOn }} ·
+        <RouterLink to="/accounts" class="accounts-link hit-area">Tracked accounts</RouterLink>
+      </p>
+      <Button label="Start over" severity="secondary" size="small" text @click="emit('startOver')">
+        <template #icon>
+          <RotateCcw :size="14" :stroke-width="1.75" aria-hidden="true" />
+        </template>
+      </Button>
+    </footer>
   </div>
 </template>
 
@@ -209,30 +208,43 @@ function plannedLines(lines: PlanLineDraft[]) {
   gap: 1.25rem;
 }
 
-.overview-actions {
+.overview-footer {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0 1.25rem;
+}
+
+.overview-footer .p-button {
+  flex: none;
+  margin-right: -0.5rem;
 }
 
 .saved-on {
-  margin: 0 auto 0 0;
   color: var(--app-text-secondary);
   font-size: var(--text-sm);
+}
+
+.accounts-link {
+  color: inherit;
+}
+
+.accounts-link:hover {
+  color: var(--app-text);
 }
 
 .summary-panel {
   display: grid;
   gap: 1.25rem;
-  padding: 1.5rem;
+  padding: 1.125rem 1.25rem 1.25rem;
 }
 
 h2 {
   margin: 0;
   font-size: var(--text-md);
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
 }
 
 .income h2 {
@@ -245,14 +257,13 @@ h2 {
 .income-amount {
   margin: 0.25rem 0 0;
   font-size: var(--text-2xl);
-  font-weight: 550;
-  letter-spacing: -0.025em;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .income-missing,
 .income-detail {
-  margin: 0.35rem 0 0;
+  margin: 0.25rem 0 0;
   color: var(--app-text-secondary);
   font-size: var(--text-sm);
 }
@@ -262,7 +273,7 @@ h2 {
   gap: 2px;
   height: 0.75rem;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: calc(var(--app-radius-chip) / 2);
 }
 
 .split-segment {
@@ -282,14 +293,14 @@ h2 {
   display: grid;
   grid-template-columns: auto 1fr;
   column-gap: 0.5rem;
-  row-gap: 0.15rem;
+  row-gap: 0.25rem;
   align-items: center;
 }
 
 .swatch {
-  width: 0.625rem;
-  height: 0.625rem;
-  border-radius: 2px;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
 }
 
 .legend-title {
@@ -312,7 +323,7 @@ h2 {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.15rem 0.5rem;
+  gap: 0 0.5rem;
   color: var(--app-text-secondary);
   font-size: var(--text-xs);
 }
@@ -325,29 +336,31 @@ h2 {
 }
 
 .legend-over {
-  color: var(--app-over-target);
+  color: var(--app-text);
 }
 
 .bucket-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-  gap: 1.25rem;
+  gap: 2rem 1.25rem;
   align-items: start;
+  margin-top: 0.75rem;
 }
 
 .bucket-card {
   display: grid;
   align-content: start;
   gap: 0.75rem;
-  padding: 1.25rem;
+  /* On the page rather than in a card, with its text in line with the card's above. */
+  padding: 0 1.25rem;
 }
 
 .bucket-header {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding-bottom: 0.75rem;
+  padding-bottom: 0.625rem;
   border-bottom: 1px solid var(--app-divider);
 }
 
@@ -373,7 +386,7 @@ h2 {
 
 .item-list {
   gap: 0.25rem;
-  margin: 0.35rem 0 0.15rem 0.75rem;
+  margin: 0.25rem 0 0.25rem 0.75rem;
   padding-left: 0.75rem;
   border-left: 1px solid var(--app-divider);
   color: var(--app-text-secondary);
@@ -398,11 +411,11 @@ h2 {
 }
 
 .paycheck-tag {
-  margin-left: 0.35rem;
-  padding: 0.05rem 0.4rem;
+  margin-left: 0.25rem;
+  padding: 0.125rem 0.375rem;
   color: var(--app-text-secondary);
   background: var(--app-inset);
-  border-radius: 999px;
+  border-radius: calc(var(--app-radius-chip) / 2);
   font-size: var(--text-2xs);
   white-space: nowrap;
 }
@@ -426,7 +439,7 @@ h2 {
 .buffer-button .line-name {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.25rem;
 }
 
 .buffer-button:hover,
@@ -441,15 +454,18 @@ h2 {
 }
 
 @media (max-width: 640px) {
-  .summary-panel,
-  .bucket-card {
-    padding: 1.25rem;
-  }
-
   /* Two by two, so the bucket cards start nearer the top. */
   .legend {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1rem 0.75rem;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Lists run the width of the page, as everywhere on phones. */
+  .bucket-card,
+  .overview-footer {
+    padding: 0;
   }
 }
 </style>

@@ -41,8 +41,12 @@ const spendable = computed(() => accounts.value.filter((account) => account.trac
         :aria-busy="saving.has(account.account_id)"
       >
         <div class="choice-account">
-          <span class="choice-name">{{ accountLabel(account) }}</span>
-          <span class="choice-kind">{{ kindLabel(account) }}</span>
+          <span class="choice-name">{{ account.name }}</span>
+          <!-- The digits go here, where a long name can't push them out on a phone. -->
+          <span class="choice-kind"
+            >{{ kindLabel(account)
+            }}<template v-if="account.mask"> ••{{ account.mask }}</template></span
+          >
           <span v-if="isShared(account)" class="choice-share">
             Your share
             <label class="share-field">

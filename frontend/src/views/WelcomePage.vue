@@ -275,7 +275,7 @@ async function finish() {
             <Transition name="swap" mode="out-in">
               <div v-if="!items.length" class="empty-state">
                 <div class="card-icon" aria-hidden="true">
-                  <Landmark :size="22" :stroke-width="1.5" />
+                  <Landmark :size="24" :stroke-width="1.75" />
                 </div>
                 <p>You’ll sign in to your bank through Plaid.</p>
                 <Button
@@ -303,7 +303,7 @@ async function finish() {
                       {{ item.institution_name ?? 'Connected bank' }}
                     </span>
                     <span class="connected-status">
-                      <Check :size="14" :stroke-width="2" aria-hidden="true" />
+                      <Check :size="14" :stroke-width="1.75" aria-hidden="true" />
                       Connected
                     </span>
                   </li>
@@ -379,7 +379,7 @@ async function finish() {
             <PlanFlow class="plan-flow" />
 
             <p v-if="savedPlan" class="plan-note plan-saved">
-              <Check :size="16" :stroke-width="2" aria-hidden="true" />
+              <Check :size="16" :stroke-width="1.75" aria-hidden="true" />
               Your plan is saved.
             </p>
             <p v-else class="plan-note">
@@ -538,15 +538,15 @@ async function finish() {
   display: flex;
   align-items: center;
   gap: 0.625rem;
-  font-weight: 550;
-  letter-spacing: -0.035em;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
 .welcome-brand img {
   display: block;
   width: 2rem;
   height: 2rem;
-  border-radius: 0.5rem;
+  border-radius: var(--app-radius-chip);
 }
 
 /* The card sits in the middle of the screen, with the progress bar just under it. */
@@ -591,7 +591,7 @@ async function finish() {
 .heading-row {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.25rem;
 }
 
 .lede {
@@ -684,6 +684,11 @@ async function finish() {
 /* Back sits at the start, away from the buttons that go forward. */
 .step-actions > :first-child:not(:only-child) {
   margin-right: auto;
+}
+
+/* Back has no edge of its own, so its arrow lines up with the text above. */
+.step-actions > .p-button-text:first-child:not(:only-child) {
+  margin-left: -0.75rem;
 }
 
 .plan-flow {

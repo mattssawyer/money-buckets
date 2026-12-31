@@ -1,27 +1,59 @@
 <script setup lang="ts">
-import { House, Landmark, Settings, TrendingUp, Wallet } from '@lucide/vue'
-import { RouterLink } from 'vue-router'
+import { House, Landmark, ReceiptText, Settings, TrendingUp, Wallet } from '@lucide/vue'
+import { RouterLink, useRoute } from 'vue-router'
+import MainMenu from './MainMenu.vue'
+import { useMediaQuery } from '../useMediaQuery'
+
+defineProps<{
+  /** Shown before sign-in is ready, when the user's own figures can't load yet. */
+  starting?: boolean
+}>()
+defineEmits<{
+  /** Something was changed from the sidebar's lists, so the page should load its own again. */
+  changed: []
+}>()
 
 const logoUrl = `${import.meta.env.BASE_URL}logo.svg`
 
+const wide = useMediaQuery('(min-width: 1200px)')
+
 const items = [
   { name: 'Home', to: '/', icon: House },
-  { name: 'Spending Plan', to: '/spending-plan', icon: Wallet },
+  { name: 'Activity', to: '/activity', icon: ReceiptText },
+  { name: 'Plan', to: '/spending-plan', icon: Wallet },
   { name: 'Investments', to: '/investments', icon: TrendingUp },
   { name: 'Accounts', to: '/accounts', icon: Landmark },
   { name: 'Settings', to: '/settings', icon: Settings, bottom: true },
 ]
+
+const route = useRoute()
+
+/** Tapping the tab you're on goes back to the top of its page. */
+function toTop(to: string) {
+  if (route?.path !== to) return
+  const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const top: ScrollToOptions = { top: 0, behavior: smooth ? 'smooth' : 'auto' }
+  window.scrollTo(top)
+  document.querySelector('.page-scroller')?.scrollTo(top)
+}
 </script>
 
 <template>
   <nav class="rail" aria-label="Main navigation">
     <RouterLink to="/" class="rail-brand" aria-label="Money Buckets home">
       <img :src="logoUrl" alt="" width="36" height="36" />
+      <span class="rail-wordmark" aria-hidden="true">Money Buckets</span>
     </RouterLink>
 
-    <ul class="rail-items">
+    <MainMenu v-if="wide" :starting="starting" @changed="$emit('changed')" />
+    <ul v-else class="rail-items">
       <li v-for="item in items" :key="item.name" :class="{ 'rail-bottom': item.bottom }">
-        <RouterLink :to="item.to" class="rail-item" exact-active-class="rail-item-active">
+        <RouterLink
+          :to="item.to"
+          class="rail-item"
+          exact-active-class="rail-item-active"
+          @click="toTop(item.to)"
+        >
           <span class="rail-indicator" aria-hidden="true" />
           <span class="rail-icon">
             <component :is="item.icon" :size="18" :stroke-width="1.75" aria-hidden="true" />
@@ -43,6 +75,8 @@ const items = [
   width: var(--app-rail-width);
   height: 100svh;
   padding: 1rem 0;
+  background: var(--app-sidebar);
+  border-right: 1px solid var(--app-divider);
 }
 
 .rail-brand {
@@ -51,14 +85,18 @@ const items = [
   height: 2.25rem;
   margin: 0 auto 0.75rem;
   place-items: center;
-  border-radius: var(--app-radius-control);
+  border-radius: var(--app-radius-chip);
 }
 
 .rail-brand img {
   display: block;
   width: 2.25rem;
   height: 2.25rem;
-  border-radius: 0.5625rem;
+  border-radius: var(--app-radius-chip);
+}
+
+.rail-wordmark {
+  display: none;
 }
 
 .rail-items {
@@ -113,8 +151,10 @@ const items = [
   height: 1.125rem;
 }
 
-.rail-item:hover .rail-icon {
-  background: var(--app-inset-hover);
+@media (hover: hover) {
+  .rail-item:hover .rail-icon {
+    background: var(--app-inset-hover);
+  }
 }
 
 .rail-item-active {
@@ -126,8 +166,12 @@ const items = [
 }
 
 .rail-item-active .rail-icon {
-  background: var(--app-surface);
-  box-shadow: var(--app-shadow-xs);
+  background: var(--app-nav-active);
+}
+
+/* The page you're on has its icon filled in, faintly. */
+.rail-item-active .rail-icon :deep(svg) {
+  fill: rgb(11 11 11 / 12%);
 }
 
 .rail-label {
@@ -144,6 +188,39 @@ const items = [
   outline-offset: -2px;
 }
 
+/* With room to spare, the rail opens into the full menu. */
+@media (min-width: 1200px) {
+  .rail {
+    padding: 1.25rem 1rem 1.5rem;
+    background: var(--app-sidebar-wide);
+  }
+
+  .rail-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: auto;
+    height: var(--app-control-height);
+    margin: 0 0 1.25rem;
+    padding: 0 0.25rem;
+    color: var(--app-text);
+    text-decoration: none;
+  }
+
+  .rail-brand img {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+
+  .rail-wordmark {
+    display: block;
+    font-size: var(--text-md);
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    white-space: nowrap;
+  }
+}
+
 @media (max-width: 900px) {
   .rail {
     position: fixed;
@@ -156,6 +233,7 @@ const items = [
     padding: 0 0 env(safe-area-inset-bottom);
     background: color-mix(in srgb, var(--app-canvas) 86%, transparent);
     border-top: 1px solid var(--app-divider);
+    border-right: 0;
     backdrop-filter: saturate(180%) blur(20px);
     -webkit-backdrop-filter: saturate(180%) blur(20px);
   }
@@ -170,16 +248,24 @@ const items = [
     gap: 0;
   }
 
+  /* Settings is under the avatar here, so the bar has room for the pages. */
   .rail-bottom {
-    margin-top: 0;
+    display: none;
+  }
+
+  .rail-items > li {
+    flex: 1;
+    min-width: 0;
   }
 
   .rail-item {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 0.25rem auto auto;
-    row-gap: 0.25rem;
-    min-width: 4rem;
-    padding: 0 0 0.5rem;
+    row-gap: 0.125rem;
+    min-height: 100%;
+    padding: 0;
+    -webkit-touch-callout: none;
+    user-select: none;
   }
 
   .rail-indicator {
@@ -193,8 +279,14 @@ const items = [
   }
 
   .rail-icon {
+    height: 1.75rem;
     grid-row: 2;
     grid-column: 1;
+    transition: scale 200ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  .rail-item:active .rail-icon {
+    scale: 0.88;
   }
 
   .rail-label {
