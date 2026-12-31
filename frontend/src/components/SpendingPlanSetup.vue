@@ -1,11 +1,23 @@
 <script lang="ts">
 /** How long typing has to stop before the totals are worked out again. */
 export const EVALUATE_AFTER_MS = 400
+
+/** What a phone opens on its own from the plan's overview. */
+export type PlanEditorPart = 'income' | BucketId | 'spending'
 </script>
 
 <script setup lang="ts">
-import { ChevronDown, ChevronRight, CircleMinus, Plus, Repeat, X } from '@lucide/vue'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import {
+  ChevronDown,
+  ChevronRight,
+  CircleMinus,
+  DollarSign,
+  Plus,
+  ReceiptText,
+  Repeat,
+  X,
+} from '@lucide/vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import Button from 'primevue/button'
 import Skeleton from 'primevue/skeleton'
 import {
@@ -20,6 +32,7 @@ import { recurringChanges } from '../spendingPlan/fromRecurring'
 import { formatPlanAmount, parseAmount, roundCents } from '../spendingPlan/money'
 import {
   DEFAULT_BUFFER_PERCENT,
+  PLAN_COLORS,
   PLAN_TITLES,
   defaultPlan,
   lineAmount,
@@ -28,6 +41,7 @@ import {
   type PlanDraft,
   type PlanItemDraft,
   type PlanLineDraft,
+  type Target,
 } from '../spendingPlan/plan'
 import {
   BUCKET_IDS,
@@ -38,7 +52,12 @@ import {
   type SavedPlan,
 } from '../spendingPlan/savedPlan'
 import { currentMonth } from '../spendingPlan/spendingHistory'
+import { openSheetStep } from '../sheetHistory'
+import { TAB_BAR_QUERY, useMediaQuery } from '../useMediaQuery'
+import AmountInput from './AmountInput.vue'
+import { BUCKET_ICONS } from './bucketIcons'
 import InfoTip from './InfoTip.vue'
+import PlanSplit from './PlanSplit.vue'
 import RecurringDialog from './RecurringDialog.vue'
 import SpendingExplorer from './SpendingExplorer.vue'
 
@@ -50,6 +69,12 @@ const props = defineProps<{
   /** Start on the buffer's percent, for changing just that. */
   focusBuffer?: boolean
 }>()
+
+/**
+ * On phones, the part of the plan being edited; without one, the overview that lists them. Larger
+ * screens show the whole plan at once and ignore it.
+ */
+const part = defineModel<PlanEditorPart>('part')
 
 const emit = defineEmits<{
   saved: [plan: SavedPlan]
@@ -116,8 +141,6 @@ const plan = ref<PlanRows>({ fixedCosts: [], investments: [], savings: [] })
 const expandedRows = ref(new Set<string>())
 const saving = ref(false)
 const saveError = ref('')
-// Where there's no room for the plan and the user's spending side by side, one shows at a time.
-const showSpending = ref(false)
 // Payments Jev thinks repeat that the user hasn't confirmed or dismissed, so they aren't filled in.
 const unansweredCandidates = ref(0)
 // Recurring bills Jev put on no line, or hasn't judged yet, for the user to place or skip.
@@ -148,6 +171,54 @@ const filledPlan = computed<PlanDraft>(() => ({
 const planRequest = computed(() =>
   toSaveRequest(null, takeHome.value, grossPay.value, bufferPercent.value ?? 0, filledPlan.value),
 )
+
+const root = useTemplateRef<HTMLElement>('root')
+const scroller = useTemplateRef<HTMLElement>('scroller')
+const onPhone = useMediaQuery(TAB_BAR_QUERY)
+/** Whether a part of the plan is on screen: all of them are, except on phones. */
+const shows = (id: PlanEditorPart) => !onPhone.value || part.value === id
+const onOverview = computed(() => onPhone.value && !part.value)
+// Beside the plan on larger screens. It loads the user's spending the first time it's opened.
+const spendingBeside = ref(false)
+const showSpending = computed(() =>
+  onPhone.value ? part.value === 'spending' : spendingBeside.value,
+)
+const spendingOpened = ref(false)
+watch(showSpending, (shown) => (spendingOpened.value ||= shown), { immediate: true })
+
+function toggleSpending() {
+  if (onPhone.value) part.value = 'spending'
+  else spendingBeside.value = !spendingBeside.value
+}
+
+const PARTS: PlanEditorPart[] = ['income', ...BUCKETS.map((bucket) => bucket.id)]
+/** A new plan is walked through part by part; a saved one is edited wherever it needs it. */
+const nextPart = computed(() => {
+  if (editing || !part.value || part.value === 'spending') return undefined
+  return PARTS[PARTS.indexOf(part.value) + 1]
+})
+
+function partTitle(id: PlanEditorPart) {
+  if (id === 'income') return 'Income'
+  return id === 'spending' ? 'Your spending' : PLAN_TITLES[id]
+}
+
+// On phones an open part is a step in the browser's history, so swiping back returns to the plan.
+let closePartStep = () => {}
+watch(
+  part,
+  async (now, before) => {
+    if (now && !before) closePartStep = openSheetStep(() => ((part.value = undefined), true))
+    else if (!now) closePartStep()
+    if (now === before || !onPhone.value) return
+    await nextTick()
+    scroller.value?.scrollTo?.({ top: 0 })
+    // Back where the user was in the list.
+    if (!now) root.value?.querySelector<HTMLElement>(`#plan-part-${before}`)?.focus()
+  },
+  { immediate: true },
+)
+onUnmounted(() => closePartStep())
 
 // The server works out the totals. Until it answers, the last answer stays on screen; a saved
 // plan starts with the one it was loaded with.
@@ -426,16 +497,8 @@ function toItem(draft: PlanItemDraft): PlanItem {
   }
 }
 
-function onTakeHomeInput(event: Event) {
-  const target = event.target
-  if (!(target instanceof HTMLInputElement)) return
-  takeHome.value = parseAmount(target.value)
-}
-
-function onGrossPayInput(event: Event) {
-  const target = event.target
-  if (!(target instanceof HTMLInputElement)) return
-  grossPay.value = parseAmount(target.value)
+function onGrossPayChange(amount: number | null) {
+  grossPay.value = amount
   rememberPercentAmounts()
 }
 
@@ -492,14 +555,12 @@ function onNameInput(entry: PlanRow | PlanItem, event: Event) {
   entry.name = target.value
 }
 
-function onAmountInput(entry: PlanRow | PlanItem, event: Event) {
-  const target = event.target
-  if (!(target instanceof HTMLInputElement)) return
-  entry.amount = parseAmount(target.value)
-}
-
-function addLine(bucket: BucketId) {
-  plan.value[bucket].push(toRow({ name: '', amount: null, items: [], fromPaycheck: false }))
+async function addLine(bucket: BucketId) {
+  const row = toRow({ name: '', amount: null, items: [], fromPaycheck: false })
+  plan.value[bucket].push(row)
+  // Ready to be named.
+  await nextTick()
+  root.value?.querySelector<HTMLInputElement>(`#line-${row.id} .name-input`)?.focus()
 }
 
 function removeLine(bucket: BucketId, id: string) {
@@ -562,14 +623,28 @@ function removeItem(row: PlanRow, id: string) {
   if (row.items.length === 0) row.amount = removed?.amount ?? null
 }
 
+/** The quiet line under a name: what it's made of, or what the user usually spends on it. */
+function rowNote(row: PlanRow): string {
+  const count = row.items.length
+  if (count > 0) {
+    const noun = row.items.every((item) => item.streamId) ? 'bill' : 'item'
+    return `${count} ${count === 1 ? noun : `${noun}s`}`
+  }
+  const usual = lineDefaults.value.get(row.name)
+  if (usual)
+    return row.amount == null ? 'What you usually spend' : `Usually ${formatPlanAmount(usual)}`
+  // Open, the line has the checkbox that says so.
+  return row.fromPaycheck && !expandedRows.value.has(row.id) ? 'From paycheck' : ''
+}
+
 function breakdownLabel(bucket: Bucket, row: PlanRow) {
   return `${row.name || bucket.lineNoun} breakdown`
 }
 
-function targetHint(target: { min: number; max: number }) {
-  return target.min === target.max
-    ? `Should be about ${target.min}% of income`
-    : `Should be ${target.min}–${target.max}% of income`
+/** The usual share to aim for, following the plan's own share when that's known. */
+function targetHint({ share, target }: { share: number | null; target: Target }) {
+  const range = target.min === target.max ? `about ${target.min}%` : `${target.min}–${target.max}%`
+  return share == null ? `Aim for ${range} of income` : ` · aim for ${range}`
 }
 
 function onBufferInput(event: Event) {
@@ -592,17 +667,31 @@ function onFromPaycheckChange(row: PlanRow, event: Event) {
   row.fromPaycheck = target.checked
 }
 
+/** A worked-out amount; blank until there is one. */
+function planAmount(amount: number | null) {
+  return amount == null ? '' : formatPlanAmount(amount)
+}
+
 function amountValue(amount: number | null) {
   return amount == null ? '' : String(amount)
 }
 </script>
 
 <template>
-  <div class="plan-setup" :class="{ 'showing-spending': showSpending }">
+  <div ref="root" class="plan-setup" :class="{ 'on-phone': onPhone }">
     <div class="plan-body">
-      <form class="plan-form" aria-label="Spending plan" @submit.prevent>
+      <form
+        v-show="!onPhone || part !== 'spending'"
+        ref="scroller"
+        class="plan-form"
+        aria-label="Spending plan"
+        @submit.prevent
+      >
         <!-- What still needs the user, one short row each. -->
-        <div v-if="unplacedCount || (!editing && unansweredCandidates)" class="plan-notes">
+        <div
+          v-if="(unplacedCount || (!editing && unansweredCandidates)) && (!onPhone || onOverview)"
+          class="plan-notes"
+        >
           <div v-if="unplacedCount" class="plan-note-group">
             <p class="plan-note">
               <span>{{
@@ -687,349 +776,437 @@ function amountValue(amount: number | null) {
           </p>
         </div>
 
-        <section class="plan-block" aria-labelledby="plan-section-heading-income">
-          <h2 id="plan-section-heading-income">Income</h2>
-          <div v-if="loadingEstimates" class="sheet-row">
-            <Skeleton width="11rem" height="1rem" />
-            <Skeleton width="6.5rem" height="1.5rem" />
-          </div>
-          <template v-else>
-            <div class="sheet-row">
-              <label class="row-label" for="gross-pay-income">Gross pay</label>
-              <div class="amount-field">
-                <span aria-hidden="true">$</span>
-                <input
-                  id="gross-pay-income"
-                  :value="amountValue(grossPay)"
-                  inputmode="decimal"
-                  autocomplete="off"
-                  @input="onGrossPayInput"
-                />
-              </div>
-            </div>
-            <div class="sheet-row">
-              <label class="row-label" for="take-home-income">Take-home pay</label>
-              <div class="amount-field">
-                <span aria-hidden="true">$</span>
-                <input
-                  id="take-home-income"
-                  :value="amountValue(takeHome)"
-                  inputmode="decimal"
-                  autocomplete="off"
-                  @input="onTakeHomeInput"
-                />
-              </div>
-            </div>
+        <!-- On phones: what's left, and the parts of the plan to open. -->
+        <section v-if="onOverview" class="overview" aria-labelledby="overview-left-heading">
+          <h2 id="overview-left-heading" class="overview-label">Left for guilt-free spending</h2>
+          <Skeleton v-if="loadingEstimates || !guiltFree" width="9rem" height="2.5rem" />
+          <template v-else-if="guiltFree.amount != null">
+            <p class="overview-amount">{{ formatPlanAmount(guiltFree.amount) }}</p>
+            <p class="figure-note">
+              <span v-if="guiltFree.share != null">{{ guiltFree.share }}% of income</span>
+              {{ targetHint(guiltFree) }}
+            </p>
+            <PlanSplit v-if="evaluation" :evaluation="evaluation" class="overview-split" />
           </template>
+          <ul class="part-list">
+            <li>
+              <button id="plan-part-income" type="button" class="part-row" @click="part = 'income'">
+                <span class="tile" aria-hidden="true"><DollarSign /></span>
+                <span class="part-name">Income</span>
+                <Skeleton v-if="loadingEstimates" width="4rem" height="1rem" />
+                <span v-else class="part-amount">{{
+                  evaluation?.income != null ? formatPlanAmount(evaluation.income) : 'Add your pay'
+                }}</span>
+                <ChevronRight :size="18" :stroke-width="1.75" aria-hidden="true" />
+              </button>
+            </li>
+            <li v-for="bucket in BUCKETS" :key="bucket.id">
+              <button
+                :id="`plan-part-${bucket.id}`"
+                type="button"
+                class="part-row"
+                @click="part = bucket.id"
+              >
+                <span class="tile" :style="{ '--tile': PLAN_COLORS[bucket.id] }" aria-hidden="true">
+                  <component :is="BUCKET_ICONS[bucket.id]" />
+                </span>
+                <span class="part-name">
+                  {{ bucket.title }}
+                  <span v-if="evaluation && !loadingEstimates" class="part-note">
+                    <span
+                      v-if="evaluation.buckets[bucket.id].share != null"
+                      :class="{ 'share-over': evaluation.buckets[bucket.id].flagged }"
+                      >{{ evaluation.buckets[bucket.id].share }}%</span
+                    >
+                    <span>{{ targetHint(evaluation.buckets[bucket.id]) }}</span>
+                  </span>
+                </span>
+                <Skeleton v-if="loadingEstimates || !evaluation" width="4rem" height="1rem" />
+                <span v-else class="part-amount">{{
+                  formatPlanAmount(evaluation.buckets[bucket.id].amount)
+                }}</span>
+                <ChevronRight :size="18" :stroke-width="1.75" aria-hidden="true" />
+              </button>
+            </li>
+          </ul>
         </section>
 
         <section
-          v-for="bucket in BUCKETS"
-          :key="bucket.id"
-          class="plan-block"
-          :aria-labelledby="`plan-section-heading-${bucket.id}`"
+          v-show="shows('income')"
+          class="plan-block income-block"
+          aria-labelledby="plan-section-heading-income"
         >
-          <div class="block-heading">
-            <h2 :id="`plan-section-heading-${bucket.id}`">{{ bucket.title }}</h2>
-            <p v-if="evaluation" class="block-hint">
-              {{ targetHint(evaluation.buckets[bucket.id].target) }}
-            </p>
+          <h2 id="plan-section-heading-income" class="visually-hidden">Income</h2>
+          <div v-if="loadingEstimates" class="income-row">
+            <Skeleton width="11rem" height="1rem" />
+            <Skeleton width="6rem" height="2rem" />
           </div>
-
-          <template v-if="loadingEstimates">
-            <div v-for="index in 3" :key="index" class="sheet-row">
-              <Skeleton height="1.5rem" />
-              <Skeleton width="6.5rem" height="1.5rem" />
+          <template v-else>
+            <div class="income-row">
+              <label for="take-home-income">Take-home pay</label>
+              <AmountInput id="take-home-income" v-model="takeHome" />
+            </div>
+            <div class="income-row">
+              <label for="gross-pay-income">Gross pay</label>
+              <AmountInput
+                id="gross-pay-income"
+                :model-value="grossPay"
+                @update:model-value="onGrossPayChange"
+              />
             </div>
           </template>
-          <template v-else>
-            <div v-for="row in plan[bucket.id]" :key="row.id" class="cost-line">
-              <div class="sheet-row" :class="{ 'has-paycheck-toggle': bucket.paycheckOption }">
-                <button
-                  type="button"
-                  class="row-remove hit-area"
-                  :aria-label="`Remove ${row.name || bucket.lineNoun.toLowerCase()}`"
-                  @click="removeLine(bucket.id, row.id)"
-                >
-                  <CircleMinus :size="16" :stroke-width="1.75" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  class="row-toggle hit-area"
-                  :class="{ 'row-toggle-open': expandedRows.has(row.id) }"
-                  :aria-expanded="expandedRows.has(row.id)"
-                  :aria-controls="`breakdown-${row.id}`"
-                  :aria-label="`Show ${breakdownLabel(bucket, row)}`"
-                  @click="toggleBreakdown(row.id)"
-                >
-                  <ChevronRight :size="16" :stroke-width="1.75" aria-hidden="true" />
-                </button>
-                <input
-                  class="name-input"
-                  :value="row.name"
-                  :placeholder="bucket.lineNoun"
-                  autocomplete="off"
-                  :aria-label="row.name ? `${row.name} name` : `${bucket.lineNoun} name`"
-                  @input="onNameInput(row, $event)"
-                />
-                <span v-if="row.items.length" class="item-count">{{ row.items.length }}</span>
-                <div
-                  v-if="canUsePercent(bucket, row)"
-                  class="unit-switch"
-                  role="group"
-                  :aria-label="`${row.name || bucket.lineNoun}: set in dollars or percent`"
-                  :title="hasGrossPay ? undefined : 'Enter your gross pay to use a percent'"
-                >
-                  <button
-                    type="button"
-                    class="hit-area"
-                    :aria-pressed="row.percentOfGross == null"
-                    aria-label="Dollars"
-                    @click="setPercent(row, false)"
+        </section>
+
+        <div class="buckets">
+          <section
+            v-for="bucket in BUCKETS"
+            v-show="shows(bucket.id)"
+            :key="bucket.id"
+            class="plan-block"
+            :class="`bucket-${bucket.id}`"
+            :aria-labelledby="`plan-section-heading-${bucket.id}`"
+          >
+            <header class="bucket-header">
+              <h2 :id="`plan-section-heading-${bucket.id}`" class="bucket-title">
+                <span class="tile" :style="{ '--tile': PLAN_COLORS[bucket.id] }" aria-hidden="true">
+                  <component :is="BUCKET_ICONS[bucket.id]" />
+                </span>
+                {{ bucket.title }}
+              </h2>
+              <Skeleton v-if="loadingEstimates || !evaluation" width="7rem" height="2.75rem" />
+              <template v-else>
+                <div class="bucket-figures" role="group" :aria-label="`${bucket.title} total`">
+                  <span class="bucket-total">{{
+                    formatPlanAmount(evaluation.buckets[bucket.id].amount)
+                  }}</span>
+                  <span
+                    v-if="evaluation.buckets[bucket.id].share != null"
+                    class="total-share"
+                    :class="{ 'share-over': evaluation.buckets[bucket.id].flagged }"
+                    >{{ evaluation.buckets[bucket.id].share }}%</span
                   >
-                    $
-                  </button>
-                  <button
-                    type="button"
-                    class="hit-area"
-                    :aria-pressed="row.percentOfGross != null"
-                    aria-label="Percent of gross pay"
-                    :disabled="!hasGrossPay && row.percentOfGross == null"
-                    @click="setPercent(row, true)"
-                  >
-                    %
-                  </button>
                 </div>
-                <template v-if="row.percentOfGross != null">
-                  <div class="percent-field" :class="{ 'percent-field-disabled': !hasGrossPay }">
+                <span class="figure-note bucket-target">{{
+                  targetHint(evaluation.buckets[bucket.id])
+                }}</span>
+              </template>
+            </header>
+
+            <template v-if="loadingEstimates">
+              <div v-for="index in 3" :key="index" class="sheet-row">
+                <Skeleton height="1.25rem" />
+                <Skeleton width="6rem" height="2rem" class="row-end" />
+              </div>
+            </template>
+            <template v-else>
+              <div
+                v-for="row in plan[bucket.id]"
+                :id="`line-${row.id}`"
+                :key="row.id"
+                class="cost-line"
+                :class="{ 'cost-line-open': expandedRows.has(row.id) }"
+              >
+                <div class="sheet-row">
+                  <!-- A label, so the whole of it can be tapped to rename the line. -->
+                  <label class="row-name">
                     <input
-                      :value="amountValue(row.percentOfGross)"
-                      :disabled="!hasGrossPay"
+                      class="name-input"
+                      :value="row.name"
+                      :placeholder="bucket.lineNoun"
+                      autocomplete="off"
+                      :aria-label="row.name ? `${row.name} name` : `${bucket.lineNoun} name`"
+                      @input="onNameInput(row, $event)"
+                    />
+                    <span v-if="rowNote(row)" class="row-note">{{ rowNote(row) }}</span>
+                  </label>
+                  <button
+                    type="button"
+                    class="row-toggle hit-area"
+                    :class="{ 'row-toggle-open': expandedRows.has(row.id) }"
+                    :aria-expanded="expandedRows.has(row.id)"
+                    :aria-controls="`breakdown-${row.id}`"
+                    :aria-label="`Show ${breakdownLabel(bucket, row)}`"
+                    @click="toggleBreakdown(row.id)"
+                  >
+                    <ChevronDown :size="16" :stroke-width="1.75" aria-hidden="true" />
+                  </button>
+                  <template v-if="row.percentOfGross != null">
+                    <div class="percent-field" :class="{ 'percent-field-disabled': !hasGrossPay }">
+                      <input
+                        :value="amountValue(row.percentOfGross)"
+                        :disabled="!hasGrossPay"
+                        :title="hasGrossPay ? undefined : 'Enter your gross pay to use a percent'"
+                        inputmode="decimal"
+                        autocomplete="off"
+                        :aria-label="`${row.name || bucket.lineNoun} percent of gross pay`"
+                        @input="onPercentInput(row, $event)"
+                      />
+                      <span aria-hidden="true">%</span>
+                    </div>
+                    <span
+                      class="derived-value"
+                      role="group"
+                      :aria-label="row.name ? `${row.name} amount` : `${bucket.lineNoun} amount`"
+                      >{{ planAmount(percentAmount(row)) }}</span
+                    >
+                  </template>
+                  <span
+                    v-else-if="row.items.length"
+                    class="derived-value"
+                    role="group"
+                    :aria-label="row.name ? `${row.name} amount` : `${bucket.lineNoun} amount`"
+                    >{{ planAmount(lineAmount(row)) }}</span
+                  >
+                  <AmountInput
+                    v-else
+                    v-model="row.amount"
+                    :placeholder="defaultAmount(row)"
+                    :aria-label="row.name ? `${row.name} amount` : `${bucket.lineNoun} amount`"
+                  />
+                </div>
+
+                <div
+                  v-if="expandedRows.has(row.id)"
+                  :id="`breakdown-${row.id}`"
+                  class="breakdown"
+                  role="group"
+                  :aria-label="breakdownLabel(bucket, row)"
+                >
+                  <div v-for="item in row.items" :key="item.id" class="sheet-row item-row">
+                    <input
+                      class="name-input"
+                      :value="item.name"
+                      placeholder="Item"
+                      autocomplete="off"
+                      :aria-label="item.name ? `${item.name} name` : 'Item name'"
+                      @input="onNameInput(item, $event)"
+                    />
+                    <button
+                      type="button"
+                      class="row-remove hit-area"
+                      :aria-label="`Remove ${item.name || 'item'}`"
+                      @click="removeItem(row, item.id)"
+                    >
+                      <X :size="16" :stroke-width="1.75" aria-hidden="true" />
+                    </button>
+                    <AmountInput
+                      v-model="item.amount"
+                      :aria-label="item.name ? `${item.name} amount` : 'Item amount'"
+                    />
+                  </div>
+                  <div v-if="bucket.paycheckOption" class="paycheck-options">
+                    <label class="paycheck-toggle">
+                      <input
+                        type="checkbox"
+                        :checked="row.fromPaycheck"
+                        :aria-label="`${row.name || bucket.lineNoun}: from paycheck`"
+                        @change="onFromPaycheckChange(row, $event)"
+                      />
+                      From your paycheck
+                    </label>
+                    <div
+                      v-if="canUsePercent(bucket, row)"
+                      class="unit-switch"
+                      role="group"
+                      :aria-label="`${row.name || bucket.lineNoun}: set in dollars or percent`"
                       :title="hasGrossPay ? undefined : 'Enter your gross pay to use a percent'"
+                    >
+                      <button
+                        type="button"
+                        class="hit-area"
+                        :aria-pressed="row.percentOfGross == null"
+                        aria-label="Dollars"
+                        @click="setPercent(row, false)"
+                      >
+                        $
+                      </button>
+                      <button
+                        type="button"
+                        class="hit-area"
+                        :aria-pressed="row.percentOfGross != null"
+                        aria-label="Percent of gross pay"
+                        :disabled="!hasGrossPay && row.percentOfGross == null"
+                        @click="setPercent(row, true)"
+                      >
+                        %
+                      </button>
+                    </div>
+                  </div>
+                  <div class="line-actions">
+                    <button
+                      type="button"
+                      class="quiet-action add-item hit-area"
+                      :disabled="loadingDefaults"
+                      @click="addItem(row)"
+                    >
+                      <Plus :size="16" :stroke-width="1.75" aria-hidden="true" />
+                      Add an item
+                    </button>
+                    <button
+                      type="button"
+                      class="quiet-action remove-line hit-area"
+                      :aria-label="`Remove ${row.name || bucket.lineNoun.toLowerCase()}`"
+                      @click="removeLine(bucket.id, row.id)"
+                    >
+                      <CircleMinus :size="16" :stroke-width="1.75" aria-hidden="true" />
+                      Remove line
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="bucket.buffer" class="cost-line">
+                <div class="sheet-row">
+                  <div class="row-name">
+                    <div class="buffer-label">
+                      <label for="fixed-cost-buffer">Buffer</label>
+                      <InfoTip
+                        label="About the buffer"
+                        text="A percent of fixed costs added on top, for costs you forgot and prices that rise."
+                      />
+                    </div>
+                    <span class="row-note">For costs you forgot</span>
+                  </div>
+                  <div class="percent-field">
+                    <input
+                      id="fixed-cost-buffer"
+                      :value="amountValue(bufferPercent)"
+                      :autofocus="focusBuffer"
                       inputmode="decimal"
                       autocomplete="off"
-                      :aria-label="`${row.name || bucket.lineNoun} percent of gross pay`"
-                      @input="onPercentInput(row, $event)"
+                      aria-describedby="fixed-cost-buffer-amount"
+                      @input="onBufferInput"
                     />
                     <span aria-hidden="true">%</span>
                   </div>
-                  <div class="amount-field amount-derived">
-                    <span aria-hidden="true">$</span>
-                    <span
-                      class="derived-value"
-                      :aria-label="row.name ? `${row.name} amount` : `${bucket.lineNoun} amount`"
-                    >
-                      {{ percentAmount(row) ?? '' }}
-                    </span>
-                  </div>
-                </template>
-                <div v-else-if="row.items.length" class="amount-field amount-derived">
-                  <span aria-hidden="true">$</span>
                   <span
+                    id="fixed-cost-buffer-amount"
                     class="derived-value"
-                    :aria-label="row.name ? `${row.name} amount` : `${bucket.lineNoun} amount`"
+                    role="group"
+                    aria-label="Buffer amount"
+                    >{{ planAmount(evaluation?.buffer ?? null) }}</span
                   >
-                    {{ lineAmount(row) }}
-                  </span>
                 </div>
-                <div
-                  v-else
-                  class="amount-field"
-                  :class="{ 'amount-default': row.amount == null && defaultAmount(row) != null }"
-                >
-                  <span aria-hidden="true">$</span>
-                  <input
-                    :value="amountValue(row.amount)"
-                    :placeholder="amountValue(defaultAmount(row))"
-                    inputmode="decimal"
-                    autocomplete="off"
-                    :aria-label="row.name ? `${row.name} amount` : `${bucket.lineNoun} amount`"
-                    @input="onAmountInput(row, $event)"
-                  />
-                </div>
-                <label
-                  v-if="bucket.paycheckOption"
-                  class="paycheck-toggle"
-                  :class="{ 'paycheck-toggle-on': row.fromPaycheck }"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="row.fromPaycheck"
-                    :aria-label="`${row.name || bucket.lineNoun}: from paycheck`"
-                    @change="onFromPaycheckChange(row, $event)"
-                  />
-                  From paycheck
-                </label>
               </div>
 
-              <div
-                v-if="expandedRows.has(row.id)"
-                :id="`breakdown-${row.id}`"
-                class="breakdown"
-                role="group"
-                :aria-label="breakdownLabel(bucket, row)"
+              <button
+                type="button"
+                class="quiet-action add-line hit-area"
+                @click="addLine(bucket.id)"
               >
-                <div v-for="item in row.items" :key="item.id" class="sheet-row item-row">
-                  <button
-                    type="button"
-                    class="row-remove hit-area"
-                    :aria-label="`Remove ${item.name || 'item'}`"
-                    @click="removeItem(row, item.id)"
-                  >
-                    <CircleMinus :size="16" :stroke-width="1.75" aria-hidden="true" />
-                  </button>
-                  <input
-                    class="name-input"
-                    :value="item.name"
-                    placeholder="Item"
-                    autocomplete="off"
-                    :aria-label="item.name ? `${item.name} name` : 'Item name'"
-                    @input="onNameInput(item, $event)"
-                  />
-                  <div class="amount-field">
-                    <span aria-hidden="true">$</span>
-                    <input
-                      :value="amountValue(item.amount)"
-                      inputmode="decimal"
-                      autocomplete="off"
-                      :aria-label="item.name ? `${item.name} amount` : 'Item amount'"
-                      @input="onAmountInput(item, $event)"
-                    />
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  class="add-cost add-item hit-area"
-                  :disabled="loadingDefaults"
-                  @click="addItem(row)"
-                >
-                  <Plus :size="16" :stroke-width="1.75" aria-hidden="true" />
-                  Add an item
-                </button>
-              </div>
-            </div>
-
-            <button type="button" class="add-cost add-line hit-area" @click="addLine(bucket.id)">
-              <Plus :size="16" :stroke-width="1.75" aria-hidden="true" />
-              {{ bucket.addLabel }}
-            </button>
-
-            <div v-if="bucket.buffer" class="sheet-row buffer-row">
-              <div class="row-label buffer-label">
-                <label for="fixed-cost-buffer">Miscellaneous buffer</label>
-                <InfoTip
-                  label="About the buffer"
-                  text="A percent of fixed costs added on top, for costs you forgot and prices that rise."
-                />
-              </div>
-              <div class="percent-field">
-                <input
-                  id="fixed-cost-buffer"
-                  :value="amountValue(bufferPercent)"
-                  :autofocus="focusBuffer"
-                  inputmode="decimal"
-                  autocomplete="off"
-                  aria-describedby="fixed-cost-buffer-amount"
-                  @input="onBufferInput"
-                />
-                <span aria-hidden="true">%</span>
-              </div>
-              <div class="amount-field amount-derived">
-                <span aria-hidden="true">$</span>
-                <span
-                  id="fixed-cost-buffer-amount"
-                  class="derived-value"
-                  aria-label="Miscellaneous buffer amount"
-                >
-                  {{ evaluation?.buffer }}
-                </span>
-              </div>
-            </div>
-
-            <div v-if="evaluation" class="sheet-row total-row">
-              <span class="row-label">Total</span>
-              <div class="total-amount" :aria-label="`${bucket.title} total`">
-                <span>{{ formatPlanAmount(evaluation.buckets[bucket.id].amount) }}</span>
-                <span
-                  v-if="evaluation.buckets[bucket.id].share != null"
-                  class="total-share"
-                  :class="{ 'total-share-over': evaluation.buckets[bucket.id].flagged }"
-                >
-                  {{ evaluation.buckets[bucket.id].share }}%
-                </span>
-              </div>
-            </div>
-          </template>
-        </section>
-
-        <section class="plan-block" aria-labelledby="plan-section-heading-guilt-free">
-          <div class="block-heading">
-            <h2 id="plan-section-heading-guilt-free">{{ PLAN_TITLES.guiltFree }}</h2>
-            <p v-if="guiltFree" class="block-hint">{{ targetHint(guiltFree.target) }}</p>
-          </div>
-
-          <div v-if="loadingEstimates || !guiltFree" class="sheet-row">
-            <Skeleton width="11rem" height="1rem" />
-            <Skeleton width="6.5rem" height="1.5rem" />
-          </div>
-          <p v-else-if="guiltFree.amount == null" class="block-hint guilt-free-empty">
-            Enter your take-home pay to see what’s left to spend.
-          </p>
-          <template v-else>
-            <div class="sheet-row guilt-free-row">
-              <span class="row-label">Left to spend</span>
-              <div class="total-amount" aria-label="Guilt-free spending total">
-                <span>{{ formatPlanAmount(guiltFree.amount) }}</span>
-                <span v-if="guiltFree.share != null" class="total-share">
-                  {{ guiltFree.share }}%
-                </span>
-              </div>
-            </div>
-            <p v-if="guiltFree.flagged" class="guilt-free-warning">
-              Your plan is {{ formatPlanAmount(-guiltFree.amount) }} more than your take-home pay.
-            </p>
-          </template>
-          <div v-if="evaluationFailed" class="evaluation-error" role="status">
-            <span>We couldn’t update your totals.</span>
-            <Button label="Try again" severity="secondary" size="small" text @click="evaluate" />
-          </div>
-        </section>
+                <Plus :size="16" :stroke-width="1.75" aria-hidden="true" />
+                {{ bucket.addLabel }}
+              </button>
+            </template>
+          </section>
+        </div>
       </form>
 
-      <SpendingExplorer class="plan-spending" />
+      <SpendingExplorer
+        v-if="spendingOpened"
+        v-show="showSpending"
+        id="plan-spending"
+        class="plan-spending"
+      />
     </div>
 
-    <footer class="plan-footer">
-      <div class="footer-actions">
-        <Button
-          label="Recurring payments"
-          severity="secondary"
-          outlined
-          class="recurring-button"
-          aria-label="Recurring payments"
-          aria-haspopup="dialog"
-          @click="openRecurring('recurring')"
-        >
-          <template #icon>
-            <Repeat :size="16" :stroke-width="1.75" aria-hidden="true" />
-          </template>
-        </Button>
-        <button
-          type="button"
-          class="spending-toggle hit-area"
-          @click="showSpending = !showSpending"
-        >
-          {{ showSpending ? 'Back to your plan' : 'See your spending' }}
-        </button>
+    <footer v-show="!onPhone || part !== 'spending'" class="plan-footer">
+      <div v-if="evaluationFailed" class="footer-message" role="status">
+        <span>We couldn’t update your totals.</span>
+        <Button label="Try again" severity="secondary" size="small" text @click="evaluate" />
       </div>
-      <p v-if="saveError" class="save-error" role="alert">{{ saveError }}</p>
-      <p v-else-if="replacing" class="save-note">Saving replaces your current plan.</p>
-      <Button
-        label="Save plan"
-        :loading="saving"
-        :disabled="loadingEstimates || loadingDefaults || saving"
-        @click="save"
-      />
+      <p v-if="guiltFree?.amount != null && guiltFree.flagged" class="footer-message plan-over">
+        Your plan is {{ formatPlanAmount(-guiltFree.amount) }} more than your take-home pay.
+      </p>
+      <p v-if="saveError" class="footer-message save-error" role="alert">{{ saveError }}</p>
+      <p v-else-if="replacing" class="footer-message">Saving replaces your current plan.</p>
+
+      <div class="footer-row">
+        <section
+          v-if="!onOverview"
+          class="guilt-free"
+          aria-labelledby="plan-section-heading-guilt-free"
+        >
+          <span class="tile" :style="{ '--tile': PLAN_COLORS.guiltFree }" aria-hidden="true">
+            <component :is="BUCKET_ICONS.guiltFree" />
+          </span>
+          <h2 id="plan-section-heading-guilt-free" class="visually-hidden">
+            {{ PLAN_TITLES.guiltFree }}
+          </h2>
+          <Skeleton v-if="loadingEstimates || !guiltFree" width="11rem" height="1.5rem" />
+          <p v-else-if="guiltFree.amount == null" class="figure-note">
+            Enter your take-home pay to see what’s left to spend.
+          </p>
+          <div v-else class="guilt-free-figures">
+            <div class="guilt-free-total" role="group" aria-label="Guilt-free spending total">
+              <span class="guilt-free-amount">{{ formatPlanAmount(guiltFree.amount) }}</span>
+              <span v-if="guiltFree.share != null" class="total-share">{{ guiltFree.share }}%</span>
+            </div>
+            <span class="figure-note"
+              >left for guilt-free<span class="wide-only">
+                spending {{ targetHint(guiltFree) }}</span
+              ></span
+            >
+          </div>
+        </section>
+        <p
+          v-else-if="guiltFree && guiltFree.amount == null && !loadingEstimates"
+          class="figure-note"
+        >
+          Enter your take-home pay to see what’s left to spend.
+        </p>
+
+        <PlanSplit
+          v-if="!onPhone && evaluation && guiltFree?.amount != null && !loadingEstimates"
+          :evaluation="evaluation"
+          class="footer-split"
+        />
+
+        <div v-if="!onPhone || onOverview" class="footer-tools">
+          <Button
+            :label="onPhone ? 'Recurring' : 'Recurring payments'"
+            severity="secondary"
+            outlined
+            class="recurring-button"
+            aria-label="Recurring payments"
+            aria-haspopup="dialog"
+            @click="openRecurring('recurring')"
+          >
+            <template #icon>
+              <Repeat :size="16" :stroke-width="1.75" aria-hidden="true" />
+            </template>
+          </Button>
+          <Button
+            id="plan-part-spending"
+            :label="showSpending ? 'Hide your spending' : 'See your spending'"
+            severity="secondary"
+            outlined
+            class="spending-toggle"
+            :aria-expanded="onPhone ? undefined : showSpending"
+            :aria-controls="showSpending ? 'plan-spending' : undefined"
+            @click="toggleSpending"
+          >
+            <template #icon>
+              <ReceiptText :size="16" :stroke-width="1.75" aria-hidden="true" />
+            </template>
+          </Button>
+        </div>
+
+        <Button
+          v-if="onPhone && part && !editing"
+          :label="nextPart ? `Next: ${partTitle(nextPart)}` : 'Done'"
+          class="next-button"
+          @click="part = nextPart"
+        />
+        <Button
+          v-else
+          label="Save plan"
+          class="save-button"
+          :loading="saving"
+          :disabled="loadingEstimates || loadingDefaults || saving"
+          @click="save"
+        />
+      </div>
     </footer>
 
     <RecurringDialog
@@ -1049,39 +1226,6 @@ function amountValue(amount: number | null) {
   min-height: 0;
 }
 
-.plan-footer {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 1rem;
-  /* In line with the dialog's title and close button, like the form above it. */
-  padding: 0.75rem 1.25rem;
-  border-top: 1px solid var(--app-divider);
-}
-
-.footer-actions {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  margin-right: auto;
-}
-
-.save-error,
-.save-note {
-  margin: 0;
-  font-size: var(--text-sm);
-}
-
-.save-error {
-  color: var(--app-danger);
-}
-
-.save-note {
-  color: var(--app-text-secondary);
-}
-
-/* The plan on the left, and the user's spending beside it to choose amounts from. */
 .plan-body {
   display: flex;
   flex: 1;
@@ -1092,41 +1236,28 @@ function amountValue(amount: number | null) {
 
 .plan-spending {
   flex: none;
-  width: 23rem;
+  width: 22rem;
   border-left: 1px solid var(--app-divider);
-}
-
-.spending-toggle {
-  display: none;
-  padding: 0.25rem 0;
-  color: var(--app-text);
-  background: transparent;
-  border: 0;
-  font: inherit;
-  font-size: var(--text-base);
-  font-weight: 500;
-  cursor: pointer;
 }
 
 .plan-form {
   display: grid;
-  --section-gap: 2rem;
-
   /* One column no wider than the form, so inputs shrink to fit rather than push past it. */
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
   flex: 1;
-  gap: var(--section-gap);
+  gap: 1.5rem;
   min-width: 0;
   min-height: 0;
-  padding: 1.5rem 1.25rem;
+  /* In line with the dialog's title and close button. */
+  padding: 1rem 1.25rem 1.5rem;
   overflow-y: auto;
   overscroll-behavior: contain;
+  container-type: inline-size;
 }
 
 /* One outlined panel of short rows: each says what's left to do, with its action on the right. */
 .plan-notes {
-  max-width: calc(34rem + 2.5rem);
   border: 1px solid var(--app-divider);
   border-radius: var(--app-radius-control);
 }
@@ -1282,111 +1413,171 @@ function amountValue(amount: number | null) {
   }
 }
 
-.plan-form {
-  container-type: inline-size;
-  counter-reset: plan-step;
+/* The buckets side by side, with their own columns kept in line however long each one gets. */
+.buckets {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 2rem;
 }
 
-/* Each section is a numbered step; a bar runs from its bubble down to the next one. */
+/* Two columns, with the shorter buckets under each other, where three would be cramped. */
+@container (max-width: 56rem) {
+  .buckets {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .bucket-fixedCosts {
+    grid-row: 1 / span 2;
+  }
+}
+
+@container (max-width: 38rem) {
+  .buckets {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+
+  .bucket-fixedCosts {
+    grid-row: auto;
+  }
+}
+
 .plan-block {
-  --step-size: 1.5rem;
-  --step-gutter: 2.5rem;
-
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.25rem;
-  max-width: calc(34rem + var(--step-gutter));
-  padding-left: var(--step-gutter);
-  counter-increment: plan-step;
-}
-
-.plan-block::before {
-  content: counter(plan-step);
-  position: absolute;
-  /* Centred on the heading's one line of text. */
-  top: calc((1.3rem - var(--step-size)) / 2);
-  left: 0;
-  display: grid;
-  width: var(--step-size);
-  height: var(--step-size);
-  place-items: center;
-  color: var(--app-text-secondary);
-  background: var(--app-inset);
-  border-radius: 50%;
-  font-size: var(--text-xs);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.plan-block:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  top: calc(var(--step-size) + 0.25rem);
-  /* Reach past the gap between sections to just above the next bubble. */
-  bottom: calc(0.5rem - var(--section-gap));
-  left: calc(var(--step-size) / 2 - 1px);
-  width: 2px;
-  background: var(--app-inset);
-  border-radius: 1px;
+  min-width: 0;
 }
 
 h2 {
   margin: 0;
   color: var(--app-text);
-  font-size: var(--text-md);
-  font-weight: 600;
+  font-size: var(--text-base);
+  font-weight: 500;
   line-height: 1.3;
-  letter-spacing: -0.01em;
 }
 
-.plan-block > h2,
-.block-heading {
-  margin-bottom: 0.25rem;
-}
-
-.block-heading {
+.income-block {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.75rem 2.5rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--app-divider);
 }
 
-.block-hint {
+.income-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-weight: 500;
+}
+
+.bucket-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.25rem;
+  margin-bottom: 0.25rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--app-divider);
+}
+
+.bucket-title {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 0.625rem;
+  margin-bottom: 0.375rem;
+}
+
+/* The total takes its own line; its share sits on the next with the target. */
+.bucket-figures {
+  display: contents;
+}
+
+.bucket-total {
+  flex-basis: 100%;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.total-share,
+.figure-note {
   margin: 0;
   color: var(--app-text-secondary);
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.share-over {
+  color: var(--app-text);
+  font-weight: 600;
+}
+
+/* A line reaches past its column's edges, so its background has room around the text. */
+.cost-line {
+  margin: 0 -0.625rem;
+  padding: 0 0.625rem;
+  border-radius: var(--app-radius-control);
+}
+
+.cost-line:focus-within,
+.cost-line-open {
+  background: var(--app-inset);
+}
+
+/* On that background the fields step one shade down to stay visible. */
+.cost-line:is(:focus-within, .cost-line-open) :deep(.amount-input:not(:focus)),
+.cost-line:is(:focus-within, .cost-line-open) .percent-field:not(:focus-within) {
+  background: var(--app-inset-hover);
 }
 
 .sheet-row {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  min-height: 2.25rem;
+  min-height: 2.75rem;
 }
 
-.row-label,
-.name-input {
+.sheet-row :deep(.amount-input) {
+  flex: none;
+}
+
+.row-end {
+  flex: none;
+}
+
+.row-name {
+  display: grid;
   flex: 1;
   min-width: 0;
-  font-weight: 500;
 }
 
-.name-input,
-.amount-field,
-.amount-field input,
-.add-cost {
-  font: inherit;
-  color: inherit;
+.row-note {
+  overflow: hidden;
+  color: var(--app-text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .name-input {
-  padding: 0.375rem 0;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  color: inherit;
   background: transparent;
   border: 0;
   border-bottom: 1px solid transparent;
+  font: inherit;
+  font-weight: 500;
+  line-height: 1.35;
+  text-overflow: ellipsis;
 }
 
 .name-input::placeholder {
@@ -1394,69 +1585,22 @@ h2 {
   font-weight: 400;
 }
 
-.name-input:hover,
-.name-input:focus {
+.name-input:hover {
   border-bottom-color: var(--app-control-border);
-  outline: none;
 }
 
 .name-input:focus {
   border-bottom-color: var(--app-text);
-}
-
-.amount-field {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0.25rem;
-  width: 6.5rem;
-  padding: 0.375rem 0;
-  border-bottom: 1px solid var(--app-divider);
-}
-
-.amount-field:focus-within {
-  border-bottom-color: var(--app-text);
-}
-
-.amount-field input {
-  width: 100%;
-  min-width: 0;
-  padding: 0;
-  background: transparent;
-  border: 0;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
   outline: none;
 }
 
+.row-toggle,
 .row-remove {
   display: grid;
   flex: none;
   width: 1.5rem;
   height: 1.5rem;
-  /* Pulled back so the icon, not its button, starts at the section's left edge. */
-  margin-left: -0.25rem;
-  place-items: center;
-  color: var(--app-text-secondary);
-  background: transparent;
-  border: 0;
-  border-radius: 50%;
-  cursor: pointer;
-}
-
-/* One on every line, so it stays quiet until it's pointed at. */
-.row-remove:hover,
-.row-remove:focus-visible {
-  color: var(--app-danger);
-  background: var(--app-danger-surface);
-}
-
-.row-toggle {
-  display: grid;
-  flex: none;
-  width: 1.5rem;
-  height: 1.5rem;
-  margin-right: -0.25rem;
+  padding: 0;
   place-items: center;
   color: var(--app-text-secondary);
   background: transparent;
@@ -1466,8 +1610,9 @@ h2 {
 }
 
 .row-toggle:hover,
-.row-toggle:focus-visible {
+.row-remove:hover {
   color: var(--app-text);
+  background: var(--app-inset-hover);
 }
 
 .row-toggle svg {
@@ -1475,124 +1620,134 @@ h2 {
 }
 
 .row-toggle-open svg {
-  transform: rotate(90deg);
+  transform: rotate(180deg);
 }
 
-.item-count {
-  flex: none;
-  min-width: 1.25rem;
-  padding: 0 0.25rem;
-  color: var(--app-text-secondary);
-  background: var(--app-inset);
-  border-radius: calc(var(--app-radius-chip) / 2);
-  font-size: var(--text-2xs);
-  font-weight: 500;
-  line-height: 1.25rem;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
+/* With a mouse, a line's chevron waits until the line is pointed at, so the list stays calm. */
+@media (hover: hover) and (pointer: fine) {
+  .row-toggle {
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+
+  .cost-line:is(:hover, :focus-within, .cost-line-open) .row-toggle {
+    opacity: 1;
+  }
 }
 
-.amount-derived {
-  color: var(--app-text-secondary);
-  border-bottom-style: dashed;
-}
-
-/* A default amount reads like a filled-in one, but gives way to typing as soon as it's clicked. */
-.amount-default {
-  color: var(--app-text-secondary);
-  border-bottom-style: dashed;
-}
-
-.amount-field input::placeholder {
-  color: var(--app-text-secondary);
-  opacity: 1;
-}
-
-.amount-field input:focus::placeholder {
-  color: transparent;
-}
-
+/* As wide as a field, so worked-out amounts line up with typed ones. */
 .derived-value {
-  flex: 1;
+  flex: none;
+  min-width: 6rem;
+  padding-right: 0.625rem;
+  font-weight: 550;
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+/* Beside a percent there's less room, and the amount only needs its own width. */
+.percent-field + .derived-value {
+  min-width: 5rem;
 }
 
 .breakdown {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  /* The line drops from the chevron that opened it. */
-  margin: 0 0 0.5rem 2.5rem;
-  padding-left: 0.75rem;
-  border-left: 1px solid var(--app-divider);
+  gap: 0.25rem;
+  padding-bottom: 0.5rem;
 }
 
 .item-row {
-  min-height: 2rem;
-  font-size: var(--text-base);
+  min-height: 2.25rem;
+  padding-left: 0.75rem;
+  font-size: var(--text-sm);
 }
 
 .item-row .name-input {
   font-weight: 400;
 }
 
-.add-item {
-  font-size: var(--text-sm);
+.paycheck-options,
+.line-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 1rem;
+  min-height: 2rem;
 }
 
-.add-cost {
+.paycheck-toggle {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.paycheck-toggle input {
+  margin: 0;
+  accent-color: var(--app-text);
+  cursor: pointer;
+}
+
+.quiet-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
   width: fit-content;
   padding: 0.375rem 0;
   color: var(--app-text-secondary);
   background: transparent;
   border: 0;
+  font: inherit;
+  font-weight: 500;
   cursor: pointer;
 }
 
-.add-cost:hover:not(:disabled) {
+.breakdown .quiet-action {
+  font-size: var(--text-sm);
+}
+
+.quiet-action:hover:not(:disabled) {
   color: var(--app-text);
 }
 
-.add-cost:disabled {
-  color: var(--app-text-subdued);
-  cursor: default;
+.remove-line:hover:not(:disabled) {
+  color: var(--app-danger);
 }
 
-.buffer-row {
-  margin-top: 0.25rem;
-  padding-top: 0.25rem;
-  border-top: 1px dashed var(--app-divider);
+.quiet-action:disabled {
+  color: var(--app-text-subdued);
+  cursor: default;
 }
 
 .buffer-label {
   display: flex;
   align-items: center;
   gap: 0.25rem;
+  font-weight: 500;
+  line-height: 1.35;
 }
 
-/* The same shape as a share field, shaded so it reads as the one setting to adjust. */
 .percent-field {
   display: flex;
   flex: none;
   align-items: center;
   gap: 0.125rem;
-  width: 4rem;
-  padding: 0.25rem 0.5rem;
+  width: 3.75rem;
+  height: 2rem;
+  padding: 0 0.5rem;
   background: var(--app-inset);
-  border: 1px solid transparent;
   border-radius: var(--app-radius-chip);
-  font-size: var(--text-base);
-  font-weight: 500;
+  font-weight: 550;
 }
 
 .unit-switch {
   display: flex;
   flex: none;
   padding: 0.125rem;
-  background: var(--app-inset);
+  background: var(--app-inset-hover);
   border-radius: var(--app-radius-chip);
 }
 
@@ -1619,14 +1774,14 @@ h2 {
   cursor: not-allowed;
 }
 
-.percent-field-disabled {
-  opacity: 0.6;
-}
-
 .unit-switch button[aria-pressed='true'] {
   color: var(--app-text);
   background: var(--app-surface);
   box-shadow: var(--app-shadow-xs);
+}
+
+.percent-field-disabled {
+  opacity: 0.6;
 }
 
 .percent-field:hover {
@@ -1635,11 +1790,13 @@ h2 {
 
 .percent-field:focus-within {
   background: var(--app-surface);
-  border-color: var(--app-text);
+  outline: 2px solid var(--app-text);
+  outline-offset: -2px;
 }
 
 .percent-field input {
   width: 100%;
+  height: 100%;
   min-width: 0;
   padding: 0;
   color: inherit;
@@ -1651,178 +1808,270 @@ h2 {
   outline: none;
 }
 
-.total-row {
-  margin-top: 0.25rem;
+.plan-footer {
+  display: grid;
+  flex: none;
+  gap: 0.5rem;
+  padding: 0.75rem 1.25rem;
   border-top: 1px solid var(--app-divider);
+  container-type: inline-size;
 }
 
-.total-amount {
+.footer-message {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  color: var(--app-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.plan-over {
+  color: var(--app-text);
+  font-weight: 500;
+}
+
+.save-error {
+  color: var(--app-danger);
+}
+
+.footer-row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.guilt-free {
   display: flex;
   flex: none;
+  align-items: center;
+  gap: 0.625rem;
+  margin-right: auto;
+}
+
+.guilt-free-figures {
+  line-height: 1.3;
+}
+
+.guilt-free-total {
+  display: flex;
   align-items: baseline;
-  gap: 0.5rem;
-  font-weight: 550;
+  gap: 0.375rem;
+}
+
+.guilt-free-amount {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
 }
 
-.total-share {
-  /* Before the amount, so totals end where the amounts above them do. */
-  order: -1;
-  color: var(--app-text-secondary);
-  font-size: var(--text-xs);
-  font-weight: 500;
+.footer-split {
+  flex: 1;
+  max-width: 24rem;
 }
 
-.total-share-over {
-  color: var(--app-text);
-  font-weight: 600;
-}
-
-/*
- * The toggle hangs outside the row, to the right of the amount, so investment amounts stay in
- * the same column as every other section. Where there's no room beside the rows it drops onto
- * its own line under the row instead.
- */
-.has-paycheck-toggle {
-  position: relative;
-}
-
-.paycheck-toggle {
-  position: absolute;
-  top: 50%;
-  left: calc(100% + 1rem);
-  transform: translateY(-50%);
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: var(--app-text-secondary);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.paycheck-toggle input {
-  margin: 0;
-  accent-color: var(--app-text);
-  cursor: pointer;
-}
-
-.paycheck-toggle-on {
-  color: var(--app-text-secondary);
-}
-
-/*
- * A narrow plan has no room beside the line for the paycheck checkbox, so it drops below. This
- * comes after the rules above so it wins over them.
- */
-@container (max-width: 45rem) {
-  .has-paycheck-toggle {
-    flex-wrap: wrap;
-  }
-
-  .paycheck-toggle {
-    position: static;
-    flex-basis: 100%;
-    margin: -0.25rem 0 0.25rem 3.5rem;
-    transform: none;
-  }
-}
-
-.guilt-free-row {
-  font-size: var(--text-md);
-}
-
-.guilt-free-empty {
-  padding: 0.25rem 0;
-}
-
-.evaluation-error {
+.footer-tools {
   display: flex;
-  align-items: center;
   gap: 0.5rem;
-  color: var(--app-text-secondary);
-  font-size: var(--text-sm);
 }
 
-.guilt-free-warning {
-  margin: 0;
-  font-weight: 500;
-  font-size: var(--text-sm);
+.plan-footer :deep(.p-button) {
+  flex: none;
+  white-space: nowrap;
+}
+
+@container (max-width: 60rem) {
+  .footer-split,
+  .wide-only {
+    display: none;
+  }
 }
 
 @media (max-width: 900px), (pointer: coarse) {
-  /* Finger-sized rows and fields; the small icons get hit areas from the shared rule. */
-  .sheet-row,
-  .name-input,
-  .amount-field,
-  .paycheck-toggle {
+  /* Finger-sized rows; the small icons get hit areas from the shared rule. */
+  .sheet-row {
+    min-height: 3.25rem;
+  }
+
+  .percent-field {
+    width: 4rem;
+    height: var(--app-touch-target);
+  }
+
+  .row-name {
+    align-content: center;
     min-height: var(--app-touch-target);
   }
-}
 
-@media (max-width: 1000px) {
-  .plan-spending {
-    display: none;
+  .item-row .name-input {
+    min-height: var(--app-touch-target);
   }
 
-  .showing-spending .plan-form {
-    display: none;
+  .paycheck-options,
+  .line-actions,
+  .paycheck-toggle,
+  .quiet-action {
+    min-height: var(--app-touch-target);
   }
 
-  .showing-spending .plan-spending {
-    display: flex;
-    flex: 1;
-    width: auto;
-    border-left: 0;
-  }
-
-  .spending-toggle {
-    display: block;
-  }
-
-  .save-error,
-  .save-note {
-    margin: 0;
+  .derived-value {
+    min-width: 6.5rem;
   }
 }
 
-@media (max-width: 900px) {
-  .plan-form {
-    padding-top: 1.25rem;
+/* Phones: an overview of the plan, then one part of it at a time. */
+.on-phone .plan-body {
+  border-top: 0;
+}
+
+.on-phone .plan-form {
+  padding-top: 0.25rem;
+}
+
+.on-phone .plan-spending {
+  flex: 1;
+  width: auto;
+  background: var(--app-surface);
+  border-left: 0;
+}
+
+.on-phone .buckets {
+  display: block;
+}
+
+.on-phone .plan-block,
+.on-phone .plan-spending {
+  animation: part-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.overview {
+  animation: overview-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes part-in {
+  from {
+    opacity: 0;
+    transform: translateX(1.5rem);
   }
 }
 
-@media (max-width: 640px) {
-  .plan-footer {
-    gap: 0.75rem;
+@keyframes overview-in {
+  from {
+    opacity: 0;
+    transform: translateX(-1.5rem);
   }
+}
 
-  .footer-actions {
-    gap: 0.75rem;
-  }
+/* The dialog's title already names the part that's open. */
+.on-phone .bucket-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 
-  /* Labels stay on one line; the recurring button keeps just its icon. */
-  .plan-footer :deep(.p-button),
-  .spending-toggle {
-    white-space: nowrap;
-  }
+.on-phone .bucket-total {
+  font-size: var(--text-4xl);
+  line-height: 1.15;
+}
 
-  .recurring-button :deep(.p-button-label) {
-    display: none;
-  }
+.on-phone .income-block {
+  display: block;
+  padding: 0;
+  border: 0;
+}
 
-  .plan-block {
-    --step-gutter: 2rem;
-  }
+.on-phone .income-row {
+  justify-content: space-between;
+  min-height: 3.5rem;
+}
 
-  .block-heading {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.25rem;
-  }
+.overview-label {
+  color: var(--app-text-secondary);
+}
 
-  .breakdown {
-    margin-left: 1.5rem;
-  }
+.overview-amount {
+  margin: 0;
+  font-size: var(--text-4xl);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.overview-split {
+  margin-top: 1rem;
+}
+
+.part-list {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.part-list li + li {
+  border-top: 1px solid var(--app-divider);
+}
+
+.part-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 4.25rem;
+  padding: 0.5rem 0;
+  color: var(--app-text);
+  background: transparent;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.part-row > svg {
+  flex: none;
+  color: var(--app-text-secondary);
+}
+
+.part-name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.part-note {
+  color: var(--app-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+
+.part-amount {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.on-phone .footer-row {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.on-phone .footer-tools {
+  flex-basis: 100%;
+}
+
+.on-phone .footer-tools :deep(.p-button) {
+  flex: 1;
+}
+
+/* On the overview, Save spans the sheet; in a part it shares the row with what's left. */
+.on-phone .footer-tools ~ .save-button {
+  flex: 1;
+}
+
+.on-phone .plan-footer :deep(.p-button) {
+  min-height: var(--app-touch-target);
 }
 </style>

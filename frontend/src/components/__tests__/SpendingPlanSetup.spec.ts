@@ -13,8 +13,10 @@ import {
   type PlanEvaluationResponse,
   type SpendingPlanRequest,
 } from '../../api/SpendingPlanService'
+import { formatPlanAmount } from '../../spendingPlan/money'
 import { defaultPlan } from '../../spendingPlan/plan'
 import { fromEvaluation, toSaveRequest, type SavedPlan } from '../../spendingPlan/savedPlan'
+import { TAB_BAR_QUERY } from '../../useMediaQuery'
 import { fakeEvaluation } from './fakePlanEvaluation'
 import { fakeSuggestions } from './fakePlanSuggestions'
 
@@ -130,6 +132,11 @@ async function settle() {
   await flushPromises()
 }
 
+/** Opens a line to what's behind it: its items, how it's paid, and Remove. */
+async function openLine(wrapper: ReturnType<typeof mountSetup>, name: string) {
+  await wrapper.get(`button[aria-label="Show ${name} breakdown"]`).trigger('click')
+}
+
 function saveButton(wrapper: ReturnType<typeof mountSetup>) {
   const button = wrapper.findAll('button').find((element) => element.text() === 'Save plan')
   if (!button) throw new Error('Save button not found')
@@ -196,7 +203,7 @@ describe('spending plan setup', () => {
 
     const amount = wrapper.get<HTMLInputElement>('input[aria-label="Groceries amount"]')
     expect(amount.element.value).toBe('')
-    expect(amount.attributes('placeholder')).toBe('600')
+    expect(amount.attributes('placeholder')).toBe('$600')
     // 1,450 rent + 600 groceries, plus the 15% buffer.
     expect(wrapper.get('[aria-label="Fixed costs total"]').text()).toContain('$2,357.50')
 
@@ -225,7 +232,7 @@ describe('spending plan setup', () => {
     const addItem = breakdown.findAll('button').find((button) => button.text() === 'Add an item')
     await addItem?.trigger('click')
 
-    expect(wrapper.get('[aria-label="Groceries amount"]').text()).toBe('600')
+    expect(wrapper.get('[aria-label="Groceries amount"]').text()).toBe('$600')
   })
 
   it('waits for a saved plan’s defaults before saving or breaking a line down', async () => {
@@ -262,7 +269,7 @@ describe('spending plan setup', () => {
 
     expect(saveButton(wrapper).attributes('disabled')).toBeUndefined()
     await addItem()?.trigger('click')
-    expect(wrapper.get('[aria-label="Groceries amount"]').text()).toBe('600')
+    expect(wrapper.get('[aria-label="Groceries amount"]').text()).toBe('$600')
 
     await saveButton(wrapper).trigger('click')
     await flushPromises()
@@ -296,10 +303,10 @@ describe('spending plan setup', () => {
 
     expect(getPlanSuggestions).not.toHaveBeenCalled()
     expect(wrapper.get('input[aria-label="Groceries amount"]').attributes('placeholder')).toBe(
-      '600',
+      '$600',
     )
     const rent = wrapper.get<HTMLInputElement>('input[aria-label="Rent/mortgage amount"]')
-    expect(rent.element.value).toBe('1500')
+    expect(rent.element.value).toBe('$1,500')
   })
 
   it('fills in a bill on the line Jev put it on, whatever Plaid calls it', async () => {
@@ -310,7 +317,7 @@ describe('spending plan setup', () => {
     const wrapper = mountSetup()
     await flushPromises()
 
-    expect(wrapper.get('[aria-label="Rent/mortgage amount"]').text()).toBe('1554.91')
+    expect(wrapper.get('[aria-label="Rent/mortgage amount"]').text()).toBe('$1,554.91')
     expect(wrapper.find('[aria-labelledby="unplaced-heading"]').exists()).toBe(false)
   })
 
@@ -345,7 +352,7 @@ describe('spending plan setup', () => {
     const rentRow = select.findAll('option').find((option) => option.text() === 'Rent/mortgage')
     await select.setValue(rentRow!.attributes('value'))
 
-    expect(wrapper.get('[aria-label="Rent/mortgage amount"]').text()).toBe('1554.91')
+    expect(wrapper.get('[aria-label="Rent/mortgage amount"]').text()).toBe('$1,554.91')
     expect(wrapper.find('[aria-labelledby="unplaced-heading"]').exists()).toBe(false)
   })
 
@@ -366,11 +373,11 @@ describe('spending plan setup', () => {
 
     expect(getPlanSuggestions).toHaveBeenCalledWith(true)
     expect(wrapper.find('[aria-label="Account"]').exists()).toBe(false)
-    expect(wrapper.get('#take-home-income').element).toHaveProperty('value', '5200')
-    expect(wrapper.get('[aria-label="Rent/mortgage amount"]').text()).toBe('1450')
+    expect(wrapper.get('#take-home-income').element).toHaveProperty('value', '$5,200')
+    expect(wrapper.get('[aria-label="Rent/mortgage amount"]').text()).toBe('$1,450')
     expect(wrapper.get('[aria-label="Utilities amount"]').element).toHaveProperty('value', '')
     expect(wrapper.find('[aria-label="Landlord name"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('Should be 50–60% of income')
+    expect(wrapper.text()).toContain('aim for 50–60%')
     expect(wrapper.text()).toContain('32%')
   })
 
@@ -382,7 +389,7 @@ describe('spending plan setup', () => {
     const wrapper = mountSetup()
     await flushPromises()
 
-    expect(wrapper.get('[aria-label="Rent/mortgage amount"]').text()).toBe('1200')
+    expect(wrapper.get('[aria-label="Rent/mortgage amount"]').text()).toBe('$1,200')
   })
 
   it('fills in payments the user confirmed, and points to the ones they haven’t answered', async () => {
@@ -425,7 +432,7 @@ describe('spending plan setup', () => {
     const wrapper = mountSetup()
     await flushPromises()
 
-    expect(wrapper.get('#take-home-income').element).toHaveProperty('value', '5200')
+    expect(wrapper.get('#take-home-income').element).toHaveProperty('value', '$5,200')
     expect(wrapper.get('[aria-label="Subscriptions amount"]').element).toHaveProperty('value', '')
     const note = wrapper.findAll('.plan-note').find((row) => row.text().includes('recurring'))!
     expect(note.text().replace(/\s+/g, ' ')).toBe('1 payment might be recurring Review')
@@ -473,7 +480,7 @@ describe('spending plan setup', () => {
     await flushPromises()
     await wrapper.get('#take-home-income').setValue('5000')
     await wrapper.get('[aria-label="Groceries amount"]').setValue('500')
-    expect(wrapper.get('[aria-label="Utilities amount"]').text()).toBe('40')
+    expect(wrapper.get('[aria-label="Utilities amount"]').text()).toBe('$40')
 
     // In the dialog, the user confirms Netflix and says the gym doesn't repeat.
     recurringStreams.mockResolvedValue([paycheck, rent])
@@ -482,10 +489,10 @@ describe('spending plan setup', () => {
     wrapper.getComponent(RecurringDialog).vm.$emit('changed')
     await flushPromises()
 
-    expect(wrapper.get('[aria-label="Subscriptions amount"]').text()).toBe('15.49')
+    expect(wrapper.get('[aria-label="Subscriptions amount"]').text()).toBe('$15.49')
     expect(wrapper.get('[aria-label="Utilities amount"]').element).toHaveProperty('value', '')
-    expect(wrapper.get('[aria-label="Groceries amount"]').element).toHaveProperty('value', '500')
-    expect(wrapper.get('#take-home-income').element).toHaveProperty('value', '5000')
+    expect(wrapper.get('[aria-label="Groceries amount"]').element).toHaveProperty('value', '$500')
+    expect(wrapper.get('#take-home-income').element).toHaveProperty('value', '$5,000')
     expect(wrapper.findAll('.plan-note')).toHaveLength(0)
   })
 
@@ -501,7 +508,7 @@ describe('spending plan setup', () => {
 
     expect(wrapper.find('[aria-labelledby="unplaced-heading"]').exists()).toBe(false)
     // Take-home pay the user didn't touch follows the paycheck.
-    expect(wrapper.get('#take-home-income').element).toHaveProperty('value', '5200')
+    expect(wrapper.get('#take-home-income').element).toHaveProperty('value', '$5,200')
   })
 
   it('lists a newly recurring bill to place once, even if answers overlap', async () => {
@@ -573,13 +580,13 @@ describe('spending plan setup', () => {
     wrapper.getComponent(RecurringDialog).vm.$emit('changed')
     await flushPromises()
 
-    expect(wrapper.get('[aria-label="Utilities amount"]').text()).toBe('60')
+    expect(wrapper.get('[aria-label="Utilities amount"]').text()).toBe('$60')
     // Rent was recurring before, so the amount the plan was saved with stays.
     expect(wrapper.get('[aria-label="Rent/mortgage amount"]').element).toHaveProperty(
       'value',
-      '1500',
+      '$1,500',
     )
-    expect(wrapper.get('#take-home-income').element).toHaveProperty('value', '5200')
+    expect(wrapper.get('#take-home-income').element).toHaveProperty('value', '$5,200')
   })
 
   it('lets you edit, add, and remove fixed cost rows', async () => {
@@ -592,12 +599,13 @@ describe('spending plan setup', () => {
     await settle()
     expect(wrapper.text()).toContain('40%')
 
+    await openLine(wrapper, 'Power')
     await wrapper.get('button[aria-label="Remove Power"]').trigger('click')
     await settle()
     expect(wrapper.find('[aria-label="Power name"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('32%')
 
-    await wrapper.get('button.add-cost').trigger('click')
+    await wrapper.get('button.add-line').trigger('click')
     await settle()
     expect(wrapper.find('[aria-label="Cost name"]').exists()).toBe(true)
   })
@@ -633,23 +641,23 @@ describe('spending plan setup', () => {
     const toggle = wrapper.get('button[aria-label="Show Subscriptions breakdown"]')
     expect(toggle.attributes('aria-expanded')).toBe('false')
     expect(wrapper.find('[aria-label="Subscriptions breakdown"]').exists()).toBe(false)
-    expect(wrapper.get('[aria-label="Subscriptions amount"]').text()).toBe('27.48')
+    expect(wrapper.get('[aria-label="Subscriptions amount"]').text()).toBe('$27.48')
 
     await toggle.trigger('click')
     expect(toggle.attributes('aria-expanded')).toBe('true')
     const breakdown = wrapper.get('[aria-label="Subscriptions breakdown"]')
-    expect(breakdown.get('[aria-label="Netflix amount"]').element).toHaveProperty('value', '15.49')
+    expect(breakdown.get('[aria-label="Netflix amount"]').element).toHaveProperty('value', '$15.49')
 
     await breakdown.get('[aria-label="Netflix amount"]').setValue('22.99')
-    expect(wrapper.get('[aria-label="Subscriptions amount"]').text()).toBe('34.98')
+    expect(wrapper.get('[aria-label="Subscriptions amount"]').text()).toBe('$34.98')
 
     await breakdown.get('[aria-label="Spotify name"]').setValue('Spotify Family')
     await breakdown.get('button[aria-label="Remove Spotify Family"]').trigger('click')
-    expect(wrapper.get('[aria-label="Subscriptions amount"]').text()).toBe('22.99')
+    expect(wrapper.get('[aria-label="Subscriptions amount"]').text()).toBe('$22.99')
 
     await breakdown.get('button.add-item').trigger('click')
     await breakdown.get('[aria-label="Item amount"]').setValue('10')
-    expect(wrapper.get('[aria-label="Subscriptions amount"]').text()).toBe('32.99')
+    expect(wrapper.get('[aria-label="Subscriptions amount"]').text()).toBe('$32.99')
   })
 
   it('keeps a typed amount when you break the line down, and when you undo it', async () => {
@@ -661,14 +669,14 @@ describe('spending plan setup', () => {
     const breakdown = wrapper.get('[aria-label="Groceries breakdown"]')
     await breakdown.get('button.add-item').trigger('click')
 
-    expect(breakdown.get('[aria-label="Groceries amount"]').element).toHaveProperty('value', '400')
+    expect(breakdown.get('[aria-label="Groceries amount"]').element).toHaveProperty('value', '$400')
     expect(wrapper.get('.cost-line > .sheet-row [aria-label="Groceries amount"]').text()).toBe(
-      '400',
+      '$400',
     )
 
     await breakdown.get('[aria-label="Groceries amount"]').setValue('450')
     await breakdown.get('button[aria-label="Remove Groceries"]').trigger('click')
-    expect(wrapper.get('[aria-label="Groceries amount"]').element).toHaveProperty('value', '450')
+    expect(wrapper.get('[aria-label="Groceries amount"]').element).toHaveProperty('value', '$450')
   })
 
   it('starts with the spreadsheet cost rows when the account has no recurring bills', async () => {
@@ -728,13 +736,13 @@ describe('spending plan setup', () => {
     const wrapper = mountSetup()
     await settle()
 
-    expect(wrapper.text()).toContain('Should be about 10% of income')
-    expect(wrapper.text()).toContain('Should be 5–10% of income')
+    expect(wrapper.text()).toContain('aim for about 10%')
+    expect(wrapper.text()).toContain('aim for 5–10%')
     expect(wrapper.get('[aria-label="401(k) amount"]').element).toHaveProperty('value', '')
     expect(wrapper.get('[aria-label="Roth IRA amount"]').element).toHaveProperty('value', '')
-    expect(wrapper.get('[aria-label="Other investments amount"]').text()).toBe('520')
+    expect(wrapper.get('[aria-label="Other investments amount"]').text()).toBe('$520')
     expect(wrapper.get('[aria-label="Investments total"]').text()).toBe('$52010%')
-    expect(wrapper.get('[aria-label="Emergency fund amount"]').text()).toBe('260')
+    expect(wrapper.get('[aria-label="Emergency fund amount"]').text()).toBe('$260')
     expect(wrapper.get('[aria-label="Vacations amount"]').element).toHaveProperty('value', '')
     expect(wrapper.get('[aria-label="Savings total"]').text()).toBe('$2605%')
   })
@@ -755,6 +763,7 @@ describe('spending plan setup', () => {
     expect(wrapper.get('[aria-label="Savings total"]').text()).toContain('$300')
     expect(wrapper.get('[aria-label="Fixed costs total"]').text()).toContain('$1,667.50')
 
+    await openLine(wrapper, '401(k)')
     await wrapper.get('button[aria-label="Remove 401(k)"]').trigger('click')
     await settle()
     expect(wrapper.find('[aria-label="401(k) name"]').exists()).toBe(false)
@@ -765,7 +774,7 @@ describe('spending plan setup', () => {
     const wrapper = mountSetup()
     await settle()
 
-    expect(wrapper.text()).toContain('Should be 20–35% of income')
+    expect(wrapper.text()).toContain('aim for 20–35%')
     expect(wrapper.get('[aria-label="Guilt-free spending total"]').text()).toBe('$3,532.5068%')
 
     await wrapper.get('[aria-label="Roth IRA amount"]').setValue('520')
@@ -773,7 +782,7 @@ describe('spending plan setup', () => {
     await wrapper.get('[aria-label="Vacations amount"]').setValue('260')
     await settle()
     expect(wrapper.get('[aria-label="Guilt-free spending total"]').text()).toBe('$2,752.5053%')
-    expect(wrapper.find('.guilt-free-warning').exists()).toBe(false)
+    expect(wrapper.find('.plan-over').exists()).toBe(false)
   })
 
   it('warns when the plan adds up to more than take-home pay', async () => {
@@ -786,7 +795,7 @@ describe('spending plan setup', () => {
     await settle()
 
     expect(wrapper.get('[aria-label="Guilt-free spending total"]').text()).toBe('-$417.50-28%')
-    expect(wrapper.get('.guilt-free-warning').text()).toBe(
+    expect(wrapper.get('.plan-over').text()).toBe(
       'Your plan is $417.50 more than your take-home pay.',
     )
   })
@@ -796,22 +805,24 @@ describe('spending plan setup', () => {
     await settle()
     const fixedCostsShare = () => wrapper.get('[aria-label="Fixed costs total"] .total-share')
 
-    expect(fixedCostsShare().classes()).not.toContain('total-share-over')
+    expect(fixedCostsShare().classes()).not.toContain('share-over')
 
     await wrapper.get('#take-home-income').setValue('1500')
     await settle()
 
-    expect(fixedCostsShare().classes()).toContain('total-share-over')
+    expect(fixedCostsShare().classes()).toContain('share-over')
   })
 
   it('adds a paycheck 401(k) back to income instead of subtracting it twice', async () => {
     const wrapper = mountSetup()
     await settle()
+    await openLine(wrapper, '401(k)')
 
     expect(wrapper.get('[aria-label="401(k): from paycheck"]').element).toHaveProperty(
       'checked',
       true,
     )
+    await openLine(wrapper, 'Roth IRA')
     expect(wrapper.get('[aria-label="Roth IRA: from paycheck"]').element).toHaveProperty(
       'checked',
       false,
@@ -835,12 +846,13 @@ describe('spending plan setup', () => {
   it('sets a paycheck 401(k) as a percent of gross pay', async () => {
     const wrapper = mountSetup()
     await settle()
+    await openLine(wrapper, '401(k)')
     const income = wrapper.get('[aria-labelledby="plan-section-heading-income"]')
     expect(income.findAll('label').map((label) => label.text())).toEqual([
-      'Gross pay',
       'Take-home pay',
+      'Gross pay',
     ])
-    expect(income.findAll('.sheet-row')).toHaveLength(2)
+    expect(income.findAll('.income-row')).toHaveLength(2)
     await wrapper.get('[aria-label="401(k) amount"]').setValue('600')
     await settle()
 
@@ -857,7 +869,7 @@ describe('spending plan setup', () => {
     await wrapper.get('[aria-label="401(k) percent of gross pay"]').setValue('6')
     await settle()
 
-    expect(wrapper.get('[aria-label="401(k) amount"]').text()).toBe('480')
+    expect(wrapper.get('[aria-label="401(k) amount"]').text()).toBe('$480')
     // 480 of take-home pay plus the 401(k), 5,680.
     expect(wrapper.get('[aria-label="Investments total"]').text()).toBe('$4808%')
 
@@ -875,6 +887,7 @@ describe('spending plan setup', () => {
   it('needs gross pay before a line can be a percent of it', async () => {
     const wrapper = mountSetup()
     await flushPromises()
+    await openLine(wrapper, '401(k)')
     await wrapper.get('[aria-label="401(k) amount"]').setValue('600')
     const percent = wrapper.get('[aria-label="401(k): set in dollars or percent"]')
     const toPercent = percent.get('[aria-label="Percent of gross pay"]')
@@ -898,6 +911,7 @@ describe('spending plan setup', () => {
   it('keeps a percent line’s amount when gross pay is cleared, and saves it in dollars', async () => {
     const wrapper = mountSetup()
     await flushPromises()
+    await openLine(wrapper, '401(k)')
     await wrapper.get('[aria-label="401(k) amount"]').setValue('600')
     await wrapper.get('#gross-pay-income').setValue('8000')
     const percent = wrapper.get('[aria-label="401(k): set in dollars or percent"]')
@@ -912,12 +926,13 @@ describe('spending plan setup', () => {
     ).toMatchObject({ amount: 480, percent_of_gross: null })
 
     await percent.get('[aria-label="Dollars"]').trigger('click')
-    expect(wrapper.get<HTMLInputElement>('[aria-label="401(k) amount"]').element.value).toBe('480')
+    expect(wrapper.get<HTMLInputElement>('[aria-label="401(k) amount"]').element.value).toBe('$480')
   })
 
   it('retains entered percentage precision', async () => {
     const wrapper = mountSetup()
     await flushPromises()
+    await openLine(wrapper, '401(k)')
     await wrapper.get('#gross-pay-income').setValue('8000')
     const percent = wrapper.get('[aria-label="401(k): set in dollars or percent"]')
     await percent.get('[aria-label="Percent of gross pay"]').trigger('click')
@@ -925,7 +940,7 @@ describe('spending plan setup', () => {
     await wrapper.get('[aria-label="401(k) percent of gross pay"]').setValue('6.125')
 
     // 6.125% of 8,000, without rounding the percentage.
-    expect(wrapper.get('[aria-label="401(k) amount"]').text()).toBe('490')
+    expect(wrapper.get('[aria-label="401(k) amount"]').text()).toBe('$490')
   })
 
   it.each(['Dollars', 'From paycheck'])(
@@ -933,6 +948,7 @@ describe('spending plan setup', () => {
     async (exit) => {
       const wrapper = mountSetup()
       await flushPromises()
+      await openLine(wrapper, '401(k)')
       await wrapper.get('#gross-pay-income').setValue('8000')
       await wrapper.get('[aria-label="Percent of gross pay"]').trigger('click')
       await wrapper.get('[aria-label="401(k) percent of gross pay"]').setValue('6.125')
@@ -941,7 +957,7 @@ describe('spending plan setup', () => {
       if (exit === 'Dollars') await wrapper.get('[aria-label="Dollars"]').trigger('click')
       else await wrapper.get('[aria-label="401(k): from paycheck"]').setValue(false)
       expect(wrapper.get<HTMLInputElement>('[aria-label="401(k) amount"]').element.value).toBe(
-        '551.25',
+        '$551.25',
       )
     },
   )
@@ -949,10 +965,11 @@ describe('spending plan setup', () => {
   it('preserves cents through a repeating equivalent percentage and saving', async () => {
     const wrapper = mountSetup()
     await flushPromises()
+    await openLine(wrapper, '401(k)')
     await wrapper.get('[aria-label="401(k) amount"]').setValue('123.45')
     await wrapper.get('#gross-pay-income').setValue('7000')
     await wrapper.get('[aria-label="Percent of gross pay"]').trigger('click')
-    expect(wrapper.get('[aria-label="401(k) amount"]').text()).toBe('123.45')
+    expect(wrapper.get('[aria-label="401(k) amount"]').text()).toBe('$123.45')
     await saveButton(wrapper).trigger('click')
     await flushPromises()
     const line = vi
@@ -962,7 +979,7 @@ describe('spending plan setup', () => {
     expect(line?.percent_of_gross).toBeCloseTo(1.7635714285714286, 14)
     await wrapper.get('[aria-label="Dollars"]').trigger('click')
     expect(wrapper.get<HTMLInputElement>('[aria-label="401(k) amount"]').element.value).toBe(
-      '123.45',
+      '$123.45',
     )
   })
 
@@ -971,11 +988,12 @@ describe('spending plan setup', () => {
     async (amount) => {
       const wrapper = mountSetup()
       await flushPromises()
+      await openLine(wrapper, '401(k)')
       await wrapper.get('[aria-label="401(k) amount"]').setValue(amount)
       await wrapper.get('#gross-pay-income').setValue('8000')
       await wrapper.get('[aria-label="Percent of gross pay"]').trigger('click')
       expect(wrapper.get<HTMLInputElement>('[aria-label="401(k) amount"]').element.value).toBe(
-        amount,
+        formatPlanAmount(Number(amount)),
       )
       expect(wrapper.find('[aria-label="401(k) percent of gross pay"]').exists()).toBe(false)
     },
@@ -984,6 +1002,7 @@ describe('spending plan setup', () => {
   it('keeps a paycheck line’s amount when it switches between dollars and percent', async () => {
     const wrapper = mountSetup()
     await flushPromises()
+    await openLine(wrapper, '401(k)')
     await wrapper.get('[aria-label="401(k) amount"]').setValue('600')
     const percent = wrapper.get('[aria-label="401(k): set in dollars or percent"]')
     await wrapper.get('#gross-pay-income').setValue('8000')
@@ -991,7 +1010,7 @@ describe('spending plan setup', () => {
     await wrapper.get('[aria-label="401(k) percent of gross pay"]').setValue('6')
 
     await percent.get('[aria-label="Dollars"]').trigger('click')
-    expect(wrapper.get<HTMLInputElement>('[aria-label="401(k) amount"]').element.value).toBe('480')
+    expect(wrapper.get<HTMLInputElement>('[aria-label="401(k) amount"]').element.value).toBe('$480')
 
     await percent.get('[aria-label="Percent of gross pay"]').trigger('click')
     expect(
@@ -1001,7 +1020,7 @@ describe('spending plan setup', () => {
     // A line that isn't taken from the paycheck can't be a percent of it.
     await wrapper.get('[aria-label="401(k): from paycheck"]').setValue(false)
     expect(wrapper.find('[aria-label="401(k): set in dollars or percent"]').exists()).toBe(false)
-    expect(wrapper.get<HTMLInputElement>('[aria-label="401(k) amount"]').element.value).toBe('480')
+    expect(wrapper.get<HTMLInputElement>('[aria-label="401(k) amount"]').element.value).toBe('$480')
     expect(wrapper.find('[aria-label="Roth IRA: set in dollars or percent"]').exists()).toBe(false)
   })
 
@@ -1020,11 +1039,11 @@ describe('spending plan setup', () => {
     })
     await flushPromises()
 
-    expect(wrapper.get<HTMLInputElement>('#gross-pay-income').element.value).toBe('9000')
+    expect(wrapper.get<HTMLInputElement>('#gross-pay-income').element.value).toBe('$9,000')
     expect(
       wrapper.get<HTMLInputElement>('[aria-label="401(k) percent of gross pay"]').element.value,
     ).toBe('5')
-    expect(wrapper.get('[aria-label="401(k) amount"]').text()).toBe('450')
+    expect(wrapper.get('[aria-label="401(k) amount"]').text()).toBe('$450')
   })
 
   it('asks for take-home pay before showing guilt-free spending', async () => {
@@ -1077,7 +1096,7 @@ describe('spending plan setup', () => {
 
     expect(wrapper.get('[role="alert"]').text()).toBe('We couldn’t save your plan. Try again.')
     expect(wrapper.emitted('saved')).toBeUndefined()
-    expect(wrapper.get('[aria-label="Utilities amount"]').element).toHaveProperty('value', '120')
+    expect(wrapper.get('[aria-label="Utilities amount"]').element).toHaveProperty('value', '$120')
   })
 
   it('adds an adjustable miscellaneous buffer on top of fixed costs', async () => {
@@ -1085,12 +1104,12 @@ describe('spending plan setup', () => {
     await settle()
 
     expect(wrapper.get('#fixed-cost-buffer').element).toHaveProperty('value', '15')
-    expect(wrapper.get('[aria-label="Miscellaneous buffer amount"]').text()).toBe('217.5')
+    expect(wrapper.get('[aria-label="Buffer amount"]').text()).toBe('$217.50')
     expect(wrapper.get('[aria-label="Fixed costs total"]').text()).toBe('$1,667.5032%')
 
     await wrapper.get('#fixed-cost-buffer').setValue('10')
     await settle()
-    expect(wrapper.get('[aria-label="Miscellaneous buffer amount"]').text()).toBe('145')
+    expect(wrapper.get('[aria-label="Buffer amount"]').text()).toBe('$145')
     expect(wrapper.get('[aria-label="Fixed costs total"]').text()).toBe('$1,59531%')
 
     await wrapper.get('#fixed-cost-buffer').setValue('')
@@ -1120,7 +1139,7 @@ describe('spending plan setup', () => {
     await settle()
 
     expect(wrapper.get('#fixed-cost-buffer').element).toHaveProperty('value', '100')
-    expect(wrapper.get('[aria-label="Miscellaneous buffer amount"]').text()).toBe('1450')
+    expect(wrapper.get('[aria-label="Buffer amount"]').text()).toBe('$1,450')
   })
 
   it('warns that a new setup replaces the saved plan', async () => {
@@ -1130,18 +1149,101 @@ describe('spending plan setup', () => {
     expect(wrapper.text()).toContain('Saving replaces your current plan.')
   })
 
-  it('shows your spending beside the plan, or in its place where there’s no room for both', async () => {
+  it('shows your spending beside the plan when asked to', async () => {
     const wrapper = mountSetup()
     await flushPromises()
 
-    expect(wrapper.findComponent({ name: 'SpendingExplorer' }).exists()).toBe(true)
+    const spending = () => wrapper.findComponent({ name: 'SpendingExplorer' })
+    expect(spending().exists()).toBe(false)
     const toggle = wrapper.get('button.spending-toggle')
     expect(toggle.text()).toBe('See your spending')
 
     await toggle.trigger('click')
+    expect(spending().isVisible()).toBe(true)
+    expect(toggle.text()).toBe('Hide your spending')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('.buckets').isVisible()).toBe(true)
 
-    expect(wrapper.get('.plan-setup').classes()).toContain('showing-spending')
-    expect(toggle.text()).toBe('Back to your plan')
+    await toggle.trigger('click')
+    expect(spending().isVisible()).toBe(false)
+  })
+
+  it('says what you usually spend on a line beside the amount you planned', async () => {
+    spendOnGroceries()
+    const wrapper = mountSetup()
+    await flushPromises()
+    const line = () => wrapper.get('[aria-label="Groceries name"]').element.closest('.sheet-row')!
+
+    expect(line().textContent).toContain('What you usually spend')
+    await wrapper.get('[aria-label="Groceries amount"]').setValue('500')
+    expect(line().textContent).toContain('Usually $600')
+  })
+
+  it('leaves an amount as it’s typed until the user moves on, then tidies it', async () => {
+    const wrapper = mountSetup()
+    await flushPromises()
+    const amount = wrapper.get<HTMLInputElement>('[aria-label="Groceries amount"]')
+
+    await amount.trigger('focus')
+    await amount.setValue('1250.')
+    expect(amount.element.value).toBe('1250.')
+    await amount.setValue('1250.5')
+    await amount.trigger('blur')
+    expect(amount.element.value).toBe('$1,250.50')
+  })
+
+  describe('on a phone', () => {
+    beforeEach(() => {
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === TAB_BAR_QUERY }))
+    })
+    afterEach(() => vi.unstubAllGlobals())
+
+    const groceries = (wrapper: ReturnType<typeof mountSetup>) =>
+      wrapper.get('[aria-label="Groceries name"]')
+
+    it('starts on an overview, and opens one part of the plan at a time', async () => {
+      const wrapper = mountSetup({ saved: savedPlan })
+      await flushPromises()
+
+      expect(wrapper.get('.overview').text()).toContain('Left for guilt-free spending')
+      expect(wrapper.get('.buckets .bucket-fixedCosts').isVisible()).toBe(false)
+
+      await wrapper.get('#plan-part-fixedCosts').trigger('click')
+      await wrapper.setProps({ part: wrapper.emitted('update:part')![0]![0] as 'fixedCosts' })
+
+      expect(wrapper.find('.overview').exists()).toBe(false)
+      expect(wrapper.get('.bucket-fixedCosts').isVisible()).toBe(true)
+      expect(wrapper.get('.bucket-savings').isVisible()).toBe(false)
+      expect(wrapper.get('[aria-label="Guilt-free spending total"]').isVisible()).toBe(true)
+      expect(saveButton(wrapper).isVisible()).toBe(true)
+    })
+
+    it('walks a new plan from part to part, then back to the overview', async () => {
+      const wrapper = mountSetup({ part: 'income' })
+      await flushPromises()
+
+      const labels: string[] = []
+      for (let step = 0; step < 4; step++) {
+        const next = wrapper.get('.next-button')
+        labels.push(next.text())
+        await next.trigger('click')
+        const part = wrapper.emitted('update:part')![step]![0] as 'income' | undefined
+        await wrapper.setProps({ part })
+      }
+
+      expect(labels).toEqual(['Next: Fixed costs', 'Next: Investments', 'Next: Savings', 'Done'])
+      expect(wrapper.find('.overview').exists()).toBe(true)
+      expect(saveButton(wrapper).isVisible()).toBe(true)
+      expect(groceries(wrapper).isVisible()).toBe(false)
+    })
+
+    it('shows your spending in place of the plan', async () => {
+      const wrapper = mountSetup({ saved: savedPlan, part: 'spending' })
+      await flushPromises()
+
+      expect(wrapper.findComponent({ name: 'SpendingExplorer' }).isVisible()).toBe(true)
+      expect(wrapper.get('.plan-form').isVisible()).toBe(false)
+    })
   })
 
   it('edits a saved plan without recurring estimates', async () => {
@@ -1151,13 +1253,13 @@ describe('spending plan setup', () => {
     expect(getPlanSuggestions).not.toHaveBeenCalled()
     expect(wrapper.find('[aria-label="Account"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('filled in for you')
-    expect(wrapper.get('#take-home-income').element).toHaveProperty('value', '5200')
+    expect(wrapper.get('#take-home-income').element).toHaveProperty('value', '$5,200')
     expect(wrapper.get('#fixed-cost-buffer').element).toHaveProperty('value', '10')
     expect(wrapper.get('[aria-label="Rent/mortgage amount"]').element).toHaveProperty(
       'value',
-      '1500',
+      '$1,500',
     )
-    expect(wrapper.get('[aria-label="Subscriptions amount"]').text()).toBe('15.49')
+    expect(wrapper.get('[aria-label="Subscriptions amount"]').text()).toBe('$15.49')
 
     await wrapper.get('[aria-label="Rent/mortgage amount"]').setValue('1550')
     await saveButton(wrapper).trigger('click')
@@ -1241,12 +1343,14 @@ describe('spending plan totals from the server', () => {
     await wrapper.get('#take-home-income').setValue('4000')
     await settle()
 
-    expect(wrapper.get('.evaluation-error').text()).toContain('We couldn’t update your totals.')
-    const retry = wrapper.get('.evaluation-error').findAll('button')
+    expect(wrapper.get('.plan-footer [role="status"]').text()).toContain(
+      'We couldn’t update your totals.',
+    )
+    const retry = wrapper.get('.plan-footer [role="status"]').findAll('button')
     await retry.find((button) => button.text() === 'Try again')!.trigger('click')
     await settle()
 
-    expect(wrapper.find('.evaluation-error').exists()).toBe(false)
+    expect(wrapper.find('.plan-footer [role="status"]').exists()).toBe(false)
     // 4,000 less 1,450 rent with the 15% buffer.
     expect(wrapper.get('[aria-label="Guilt-free spending total"]').text()).toBe('$2,332.5058%')
   })
