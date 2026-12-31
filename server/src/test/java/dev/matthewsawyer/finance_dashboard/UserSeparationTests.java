@@ -201,6 +201,9 @@ class UserSeparationTests {
                 .name("ALICECORP COFFEE")
                 .merchantName("Alicecorp Coffee")
                 .personalFinanceCategory("FOOD_AND_DRINK", "FOOD_AND_DRINK_COFFEE"));
+        transactions.save(new PlaidTransaction("alice-pay", ITEM, aliceId, ACCOUNT, new BigDecimal("-2000"), today)
+                .name("ALICECORP PAYROLL")
+                .personalFinanceCategory("INCOME", "INCOME_WAGES"));
         streams.save(new PlaidRecurringStream(
                 "alice-stream", ITEM, aliceId, ACCOUNT, new BigDecimal("15.49"), "MONTHLY", false)
                 .merchantName("Alicecorp Streaming"));
@@ -268,6 +271,8 @@ class UserSeparationTests {
                 "/plaid/accounts",
                 "/plaid/transactions",
                 "/plaid/transactions?account_id=" + ACCOUNT,
+                "/plaid/transactions?type=GUILT_FREE",
+                "/plaid/transactions?type=MONEY_IN",
                 "/plaid/transactions/recurring",
                 "/plaid/transactions/recurring?account_id=" + ACCOUNT + "&dismissed=true",
                 "/plaid/transactions/recurring/candidates",

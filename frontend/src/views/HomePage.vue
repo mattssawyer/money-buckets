@@ -45,6 +45,7 @@ import {
   type RecurringCandidate,
   type RecurringStream,
   type SpendingByBucket,
+  type TransactionType,
 } from '../api/PlaidService'
 import {
   getGuiltFreeLeft,
@@ -110,6 +111,7 @@ const spendingError = ref('')
 const itemIds = ref<string[]>([])
 const transactions = ref<PlaidTransaction[]>([])
 const allTransactionsVisible = ref(false)
+const listedType = ref<TransactionType>()
 const allRecurringVisible = ref(false)
 const recurringStartTab = ref<'recurring' | 'possible'>('recurring')
 // The transaction whose payee the user is correcting or saying repeats.
@@ -355,6 +357,8 @@ const listsOnActivity = useMediaQuery(NARROW_QUERY)
 const router = useRouter()
 
 function openTransactions() {
+  // View all means every transaction, whatever was picked in the dialog last time.
+  listedType.value = undefined
   if (!listsOnActivity.value) allTransactionsVisible.value = true
   else void router.push({ name: 'activity', query: { show: 'transactions' } })
 }
@@ -1595,6 +1599,7 @@ async function openPlaidLink() {
     </div>
     <TransactionsDialog
       v-model:visible="allTransactionsVisible"
+      v-model:type="listedType"
       :account-id="selectedAccountId"
       :account-label="selectedAccountLabel"
       @changed="loadCards()"

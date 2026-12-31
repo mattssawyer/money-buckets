@@ -39,6 +39,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import dev.matthewsawyer.finance_dashboard.transactions.TransactionExclusions;
+import dev.matthewsawyer.finance_dashboard.transactions.TransactionType;
 import dev.matthewsawyer.finance_dashboard.repository.TransactionCountingRepository;
 import java.math.BigDecimal;
 import dev.matthewsawyer.finance_dashboard.recurring.RecurringCandidates;
@@ -56,6 +57,7 @@ import java.util.Optional;
 import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -290,7 +292,7 @@ class PlaidControllerTests {
         when(transactionRepository.findRecent(USER_ID, Set.of("account-1"), Pageable.ofSize(5)))
                 .thenReturn(new PageImpl<>(List.of(stored), Pageable.ofSize(5), 1));
 
-        PlaidController.TransactionsResponse response = controller.getTransactions(jwt, 5, 0, null);
+        PlaidController.TransactionsResponse response = controller.getTransactions(jwt, 5, 0, null, null);
         List<PlaidController.TransactionResponse> result = response.transactions();
 
         assertEquals(1, response.total());
@@ -317,11 +319,37 @@ class PlaidControllerTests {
         when(payeeLookup.forUser(USER_ID)).thenReturn(new PayeeLookup.Payees(Map.of(), Map.of(), Map.of(),
                 Set.of(), new TransactionExclusions.Snapshot(List.of(choice))));
 
-        var response = controller.getTransactions(jwt, 5, 0, null);
+        var response = controller.getTransactions(jwt, 5, 0, null, null);
         assertEquals(1, response.total());
         assertTrue(response.transactions().get(0).excluded());
         assertTrue(response.transactions().get(0).futureExcluded());
         assertEquals(BigDecimal.TEN, response.transactions().get(0).amount());
+    }
+
+    @Test
+    void pagesThroughOneTypeWithoutTheTransactionsTheUserExcluded() {
+        when(userService.getOrCreateUser(jwt)).thenReturn(user);
+        track(account("account-1", 100));
+        List<PlaidTransaction> stored = Stream.of("a", "b", "c", "d")
+                .map(id -> new PlaidTransaction(id, "item-id", USER_ID, "account-1", BigDecimal.TEN, TODAY))
+                .toList();
+        when(transactionRepository.findInBucket(USER_ID, Set.of("account-1"), Bucket.GUILT_FREE)).thenReturn(stored);
+        var choice = new dev.matthewsawyer.finance_dashboard.model.TransactionCounting("b", USER_ID);
+        choice.setExcluded(true);
+        when(payeeLookup.forUser(USER_ID)).thenReturn(new PayeeLookup.Payees(Map.of(), Map.of(), Map.of(),
+                Set.of(), new TransactionExclusions.Snapshot(List.of(choice))));
+
+        var first = controller.getTransactions(jwt, 2, 0, null, TransactionType.GUILT_FREE);
+        var second = controller.getTransactions(jwt, 2, 1, null, TransactionType.GUILT_FREE);
+        var past = controller.getTransactions(jwt, 2, 5, null, TransactionType.GUILT_FREE);
+
+        assertEquals(List.of("a", "c"),
+                first.transactions().stream().map(PlaidController.TransactionResponse::transactionId).toList());
+        assertEquals(3, first.total());
+        assertEquals(List.of("d"),
+                second.transactions().stream().map(PlaidController.TransactionResponse::transactionId).toList());
+        assertEquals(List.of(), past.transactions());
+        assertEquals(3, past.total());
     }
 
     @Test
@@ -336,7 +364,7 @@ class PlaidControllerTests {
         when(transactionRepository.findRecent(USER_ID, Set.of("account-1"), secondPage))
                 .thenReturn(new PageImpl<>(List.of(stored), secondPage, 51));
 
-        PlaidController.TransactionsResponse response = controller.getTransactions(jwt, 50, 1, null);
+        PlaidController.TransactionsResponse response = controller.getTransactions(jwt, 50, 1, null, null);
 
         assertEquals(51, response.total());
         assertEquals("txn-51", response.transactions().get(0).transactionId());
@@ -542,7 +570,7 @@ class PlaidControllerTests {
     @Test
     void rejectsOutOfRangeTransactionLimit() {
         ResponseStatusException exception = assertThrows(
-                ResponseStatusException.class, () -> controller.getTransactions(jwt, 101, 0, null));
+                ResponseStatusException.class, () -> controller.getTransactions(jwt, 101, 0, null, null));
 
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         verifyNoInteractions(userService, transactionRepository);
@@ -551,7 +579,7 @@ class PlaidControllerTests {
     @Test
     void rejectsNegativeTransactionPage() {
         ResponseStatusException exception = assertThrows(
-                ResponseStatusException.class, () -> controller.getTransactions(jwt, 25, -1, null));
+                ResponseStatusException.class, () -> controller.getTransactions(jwt, 25, -1, null, null));
 
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         verifyNoInteractions(userService, transactionRepository);
@@ -565,7 +593,7 @@ class PlaidControllerTests {
         when(transactionRepository.findRecent(USER_ID, Set.of("account-1"), Pageable.ofSize(5)))
                 .thenReturn(Page.empty());
 
-        controller.getTransactions(jwt, 5, 0, "account-1");
+        controller.getTransactions(jwt, 5, 0, "account-1", null);
 
         verify(transactionRepository).findRecent(USER_ID, Set.of("account-1"), Pageable.ofSize(5));
     }

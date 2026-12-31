@@ -23,7 +23,9 @@ import dev.matthewsawyer.finance_dashboard.repository.PlaidTransactionRepository
 import dev.matthewsawyer.finance_dashboard.service.UserService;
 import dev.matthewsawyer.finance_dashboard.spending.Spending;
 import dev.matthewsawyer.finance_dashboard.spending.TrackedAccounts;
+import dev.matthewsawyer.finance_dashboard.transactions.TransactionType;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -50,6 +52,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.UUID;
+import java.util.Set;
 import java.util.Objects;
 
 @RestController
@@ -280,12 +284,14 @@ public class PlaidController {
         }
     }
 
+    /** One page of transactions, newest first: all of them, or only one {@code type}'s. */
     @GetMapping("/transactions")
     public TransactionsResponse getTransactions(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(defaultValue = "25") int limit,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(name = "account_id", required = false) String accountId
+            @RequestParam(name = "account_id", required = false) String accountId,
+            @RequestParam(required = false) TransactionType type
     ) {
         if (limit < 1 || limit > MAX_TRANSACTION_LIMIT) {
             throw new ResponseStatusException(
@@ -300,9 +306,11 @@ public class PlaidController {
         if (shares.isEmpty()) {
             return new TransactionsResponse(List.of(), 0);
         }
-        Page<PlaidTransaction> found = transactionRepository
-                .findRecent(user.getId(), shares.keySet(), PageRequest.of(page, limit));
         PayeeLookup.Payees payees = payeeLookup.forUser(user.getId());
+        PageRequest asked = PageRequest.of(page, limit);
+        Page<PlaidTransaction> found = type == null
+                ? transactionRepository.findRecent(user.getId(), shares.keySet(), asked)
+                : ofType(type, user.getId(), shares.keySet(), payees, asked);
 
         return new TransactionsResponse(
                 found.stream()
@@ -310,6 +318,23 @@ public class PlaidController {
                                 transaction, shares.get(transaction.getAccountId()), payees))
                         .toList(),
                 found.getTotalElements());
+    }
+
+    /**
+     * A page of one type's transactions, without those the user excluded, which count toward none.
+     * Rules for a payee's future charges decide that too, so it can't be left to the query.
+     */
+    private Page<PlaidTransaction> ofType(
+            TransactionType type, UUID userId, Set<String> accountIds, PayeeLookup.Payees payees, PageRequest asked) {
+        List<PlaidTransaction> stored = type.bucket() == null
+                ? transactionRepository.findMoneyIn(userId, accountIds)
+                : transactionRepository.findInBucket(userId, accountIds, type.bucket());
+        List<PlaidTransaction> counted = stored.stream()
+                .filter(transaction -> !payees.exclusions().excluded(transaction))
+                .toList();
+        int from = (int) Math.min(asked.getOffset(), counted.size());
+        int to = Math.min(from + asked.getPageSize(), counted.size());
+        return new PageImpl<>(counted.subList(from, to), asked, counted.size());
     }
 
     /** Asks Plaid again for recurring streams; fetch them afterwards to see what changed. */

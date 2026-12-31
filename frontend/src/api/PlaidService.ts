@@ -292,14 +292,26 @@ export async function getTransactions(limit = 25, accountId?: string): Promise<P
   return data.transactions
 }
 
-/** One page of transactions, newest first. Pages start at 0 and hold at most 100. */
+/** One bucket's transactions, or money coming in. */
+export type TransactionType = Exclude<Bucket, 'UNSORTED'> | 'MONEY_IN'
+
+/**
+ * One page of transactions, newest first: all of them, or only one type's. Pages start at 0 and
+ * hold at most 100.
+ */
 export async function getTransactionPage(
   page: number,
   pageSize: number,
   accountId?: string,
+  type?: TransactionType,
 ): Promise<TransactionPage> {
   const { data } = await apiClient.get<TransactionPage>('/plaid/transactions', {
-    params: { page, limit: pageSize, ...(accountId ? { account_id: accountId } : {}) },
+    params: {
+      page,
+      limit: pageSize,
+      ...(accountId ? { account_id: accountId } : {}),
+      ...(type ? { type } : {}),
+    },
   })
   return data
 }

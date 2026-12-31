@@ -82,6 +82,25 @@ class PlaidTransactionRepositoryTests {
         assertEquals(List.of("from-checking"), found);
     }
 
+    @Test
+    void findsOneBucketsTransactionsAndMoneyComingInFromTheAccountsAsked() {
+        store("coffee", "6", "FOOD_AND_DRINK", "FOOD_AND_DRINK_COFFEE", Bucket.GUILT_FREE);
+        store("elsewhere", "brokerage", "5", "BANK_FEES", "BANK_FEES_OTHER_BANK_FEES", Bucket.GUILT_FREE);
+        store("rent", "3200", "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_RENT", Bucket.FIXED_COSTS);
+        store("unsorted", "10", null, null, null);
+        store("pay", "-4000", "INCOME", "INCOME_SALARY", null);
+        store("moved-in", "-600", "TRANSFER_IN", "TRANSFER_IN_ACCOUNT_TRANSFER", null);
+
+        assertEquals(List.of("coffee"), transactions
+                .findInBucket(userId, Set.of("checking"), Bucket.GUILT_FREE).stream()
+                .map(PlaidTransaction::getTransactionId)
+                .toList());
+        assertEquals(List.of("moved-in", "pay"), transactions
+                .findMoneyIn(userId, Set.of("checking")).stream()
+                .map(PlaidTransaction::getTransactionId)
+                .toList());
+    }
+
     private void store(String id, String amount, String primary, String detailed, Bucket bucket) {
         store(id, "checking", amount, primary, detailed, bucket);
     }

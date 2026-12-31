@@ -61,7 +61,7 @@ describe('transactions list on a phone', () => {
     reachEnd()
     await flushPromises()
 
-    expect(getTransactionPage).toHaveBeenLastCalledWith(1, 50, undefined)
+    expect(getTransactionPage).toHaveBeenLastCalledWith(1, 50, undefined, undefined)
     expect(names(wrapper)).toHaveLength(60)
     expect(new Set(names(wrapper)).size).toBe(60)
   })
@@ -102,5 +102,45 @@ describe('transactions list on a phone', () => {
       'Guilt-free spending · Food & drink',
       'Income',
     ])
+  })
+
+  it('narrows to one bucket, keeping the last list up until it’s here', async () => {
+    vi.mocked(getTransactionPage).mockResolvedValueOnce({ transactions: rows(0, 50), total: 60 })
+    const wrapper = await mountList()
+    let answer: (page: { transactions: PlaidTransaction[]; total: number }) => void = () => {}
+    vi.mocked(getTransactionPage).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    const guiltFree = wrapper
+      .findAll('button.type')
+      .find((option) => option.text() === 'Guilt-free')!
+    await guiltFree.trigger('click')
+
+    expect(guiltFree.attributes('aria-pressed')).toBe('true')
+    expect(getTransactionPage).toHaveBeenLastCalledWith(0, 50, undefined, 'GUILT_FREE')
+    expect(names(wrapper)).toHaveLength(50)
+    expect(wrapper.get('.compact-list').attributes('aria-busy')).toBe('true')
+
+    answer({ transactions: rows(0, 2), total: 2 })
+    await flushPromises()
+
+    expect(names(wrapper)).toHaveLength(2)
+    // The bucket goes without saying now.
+    expect(wrapper.get('.compact-meta-text').text()).toBe('Food & drink')
+  })
+
+  it('says when a type has nothing in it, and asks for the same type again after an error', async () => {
+    vi.mocked(getTransactionPage).mockResolvedValueOnce({ transactions: rows(0, 3), total: 3 })
+    const wrapper = await mountList()
+    vi.mocked(getTransactionPage).mockRejectedValueOnce(new Error('offline'))
+    await wrapper
+      .findAll('button.type')
+      .find((option) => option.text() === 'Savings')!
+      .trigger('click')
+    await flushPromises()
+    vi.mocked(getTransactionPage).mockResolvedValueOnce({ transactions: [], total: 0 })
+    await wrapper.get('.dialog-notice button').trigger('click')
+    await flushPromises()
+
+    expect(getTransactionPage).toHaveBeenLastCalledWith(0, 50, undefined, 'SAVINGS')
+    expect(wrapper.text()).toContain('Nothing put into savings yet.')
   })
 })

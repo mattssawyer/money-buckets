@@ -3,6 +3,7 @@ import { nextTick } from 'vue'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { computed } from 'vue'
 import PrimeVue from 'primevue/config'
+import TransactionsDialog from '../../components/TransactionsDialog.vue'
 import HomePage from '../HomePage.vue'
 import SpendingRing from '../../components/SpendingRing.vue'
 import {
@@ -767,7 +768,21 @@ describe('homepage recent transactions', () => {
     await wrapper.get('.transactions-card .view-all-button').trigger('click')
     await flushPromises()
 
-    expect(getTransactionPage).toHaveBeenCalledWith(0, 50, undefined)
+    expect(getTransactionPage).toHaveBeenCalledWith(0, 50, undefined, undefined)
+  })
+
+  it('opens View all on every transaction, whatever was picked there last', async () => {
+    vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
+    const wrapper = mountHome()
+    await flushPromises()
+    const dialog = wrapper.getComponent(TransactionsDialog)
+    dialog.vm.$emit('update:type', 'SAVINGS')
+    await flushPromises()
+    expect(dialog.props('type')).toBe('SAVINGS')
+
+    await wrapper.get('.transactions-card .view-all-button').trigger('click')
+
+    expect(dialog.props()).toMatchObject({ visible: true, type: undefined })
   })
 
   it('offers no full view until there are transactions', async () => {

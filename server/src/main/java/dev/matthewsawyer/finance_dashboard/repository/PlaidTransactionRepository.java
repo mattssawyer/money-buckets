@@ -29,6 +29,32 @@ public interface PlaidTransactionRepository extends JpaRepository<PlaidTransacti
             @Param("accountIds") Collection<String> accountIds,
             Pageable pageable);
 
+    /** Everything sorted into one bucket, newest first. */
+    @Query("""
+            SELECT t FROM PlaidTransaction t
+            WHERE t.userId = :userId
+              AND t.accountId IN :accountIds
+              AND t.bucket = :bucket
+            ORDER BY t.transactionDate DESC, t.transactionId ASC
+            """)
+    List<PlaidTransaction> findInBucket(
+            @Param("userId") UUID userId,
+            @Param("accountIds") Collection<String> accountIds,
+            @Param("bucket") Bucket bucket);
+
+    /** Pay and transfers coming in, newest first. */
+    @Query("""
+            SELECT t FROM PlaidTransaction t
+            WHERE t.userId = :userId
+              AND t.accountId IN :accountIds
+              AND t.bucket IS NULL
+              AND t.personalFinanceCategoryPrimary IN ('INCOME', 'TRANSFER_IN')
+            ORDER BY t.transactionDate DESC, t.transactionId ASC
+            """)
+    List<PlaidTransaction> findMoneyIn(
+            @Param("userId") UUID userId,
+            @Param("accountIds") Collection<String> accountIds);
+
     void deleteAllByItemId(String itemId);
 
     void deleteAllByItemIdAndTransactionIdIn(String itemId, Collection<String> transactionIds);
