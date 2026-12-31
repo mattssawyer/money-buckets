@@ -12,14 +12,14 @@ export const PLAN_TITLES = {
 } as const satisfies Record<BucketId | 'guiltFree', string>
 
 /**
- * Each part of the plan keeps one color everywhere it's charted. Categorical slots from the
- * validated dataviz palette, in fixed order.
+ * Each part of the plan keeps one color everywhere it's charted. The violet is light enough to
+ * tell from the blue with red-green color blindness, though names always sit beside the colors.
  */
 export const PLAN_COLORS = {
   fixedCosts: '#2a78d6',
-  investments: '#eb6834',
+  investments: '#9b66f8',
   savings: '#1baf7a',
-  guiltFree: '#eda100',
+  guiltFree: '#ff9226',
 } as const satisfies Record<BucketId | 'guiltFree', string>
 
 /**
