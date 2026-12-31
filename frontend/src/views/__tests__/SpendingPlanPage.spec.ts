@@ -1,15 +1,36 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import SpendingPlanPage from '../SpendingPlanPage.vue'
 import { getSpendingPlan, type SpendingPlanResponse } from '../../api/SpendingPlanService'
+import { getSpendingByBucket, getTransactions, type SpendingByBucket } from '../../api/PlaidService'
 import { evaluationResponse } from '../../spendingPlan/__tests__/evaluationFixture'
+import { periodRange } from '../../spending/period'
 import { fromEvaluation } from '../../spendingPlan/savedPlan'
 
 vi.mock('../../components/UserMenu.vue', () => ({ default: { template: '<div />' } }))
 
 vi.mock('../../api/SpendingPlanService', () => ({
   getSpendingPlan: vi.fn<() => void>(),
+}))
+
+vi.mock('../../api/PlaidService', async (original) => ({
+  ...(await original<typeof import('../../api/PlaidService')>()),
+  getSpendingByBucket: vi.fn<() => void>(),
+  getTransactions: vi.fn<() => void>(),
+}))
+
+vi.mock('../../components/TransactionsDialog.vue', () => ({
+  // Vue reads these off a component it loads later.
+  __esModule: true,
+  __isTeleport: false,
+  __isKeepAlive: false,
+  default: {
+    name: 'TransactionsDialog',
+    props: ['visible', 'type'],
+    template: '<div class="transactions-stub" />',
+  },
 }))
 
 // The dialog's editor is covered by its own tests; here it only needs to report a save.
@@ -57,10 +78,26 @@ const savedResponse: SpendingPlanResponse = {
   ],
 }
 
-function mountPage() {
+const spending: SpendingByBucket = {
+  start: '2026-09-01',
+  end: '2026-09-30',
+  total: 1450,
+  buckets: [{ bucket: 'FIXED_COSTS', amount: 1450, categories: [] }],
+}
+
+function routerAt(path = '/spending-plan') {
+  const history = createMemoryHistory()
+  history.replace(path)
+  return createRouter({
+    history,
+    routes: [{ path: '/spending-plan', name: 'spending-plan', component: SpendingPlanPage }],
+  })
+}
+
+function mountPage(router = routerAt()) {
   return mount(SpendingPlanPage, {
     global: {
-      plugins: [[PrimeVue, { unstyled: true }]],
+      plugins: [[PrimeVue, { unstyled: true }], router],
       stubs: {
         AppSidebar: true,
         RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
@@ -78,6 +115,8 @@ function button(wrapper: VueWrapper, label: string) {
 beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(getSpendingPlan).mockResolvedValue(null)
+  vi.mocked(getSpendingByBucket).mockResolvedValue(spending)
+  vi.mocked(getTransactions).mockResolvedValue([])
 })
 
 describe('spending plan page', () => {
@@ -203,5 +242,58 @@ describe('spending plan page', () => {
     await flushPromises()
 
     expect(wrapper.get('[aria-label="Plan income"]').text()).toBe('$5,200')
+  })
+
+  it('shows what’s left of the plan this month', async () => {
+    vi.mocked(getSpendingPlan).mockResolvedValue(savedResponse)
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.get('.headline-amount').text()).toBe('$3,750')
+    expect(getSpendingByBucket).toHaveBeenCalledWith(undefined, periodRange('THIS_MONTH'))
+  })
+
+  it('keeps the plan when this month’s spending fails, and tries again', async () => {
+    vi.mocked(getSpendingPlan).mockResolvedValue(savedResponse)
+    vi.mocked(getSpendingByBucket).mockRejectedValueOnce(new Error('Server unavailable'))
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('We couldn’t load this month’s spending')
+    expect(wrapper.text()).toContain('Rent/mortgage')
+
+    await button(wrapper, 'Try again').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('We couldn’t load this month’s spending')
+    expect(wrapper.get('.headline-amount').text()).toBe('$3,750')
+  })
+
+  it('lists one bucket’s transactions', async () => {
+    vi.mocked(getSpendingPlan).mockResolvedValue(savedResponse)
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.get('[aria-label="See transactions: Fixed costs"]').trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper.getComponent({ name: 'TransactionsDialog' })
+    expect(dialog.props()).toMatchObject({ visible: true, type: 'FIXED_COSTS' })
+  })
+
+  it('goes to the bucket its address asks for once the plan has loaded, every time', async () => {
+    vi.mocked(getSpendingPlan).mockResolvedValue(savedResponse)
+    const router = routerAt('/spending-plan#savings')
+    const wrapper = mountPage(router)
+    await flushPromises()
+
+    const pointedAt = () => wrapper.get('.bucket-pointed-at').attributes('aria-labelledby')
+    expect(pointedAt()).toBe('overview-savings-heading')
+    // Out of the address, so the same link works again.
+    expect(router.currentRoute.value.hash).toBe('')
+
+    await router.push('/spending-plan#fixedCosts')
+    await flushPromises()
+    expect(pointedAt()).toBe('overview-fixedCosts-heading')
   })
 })

@@ -7,8 +7,8 @@ const accountsOpen = ref(true)
 </script>
 
 <script setup lang="ts">
-import { defineAsyncComponent, type Component } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
 import {
   CalendarClock,
   ChevronDown,
@@ -21,57 +21,36 @@ import {
 } from '@lucide/vue'
 import AccountTile from './AccountTile.vue'
 import { BUCKET_ICONS } from './bucketIcons'
-import type { TransactionType } from '../api/PlaidService'
 import { refreshSidebar, useSidebar, type SidebarBucket } from '../sidebar'
+import type { PlanPart } from '../spendingPlan/progress'
 
-/** The full sidebar on wide screens: every page, and the user's buckets and accounts. */
+/**
+ * The full sidebar on wide screens: every page, and the user's buckets and accounts as places on
+ * theirs. Everything here goes somewhere; nothing opens over the page.
+ */
 const { starting } = defineProps<{
   /** Shown before sign-in is ready: the pages only, without anything that has to load. */
   starting?: boolean
 }>()
-const emit = defineEmits<{
-  /** A payee was corrected or answered from here, so the page should load its own lists again. */
-  changed: []
-}>()
-
-const TransactionsDialog = defineAsyncComponent(() => import('./TransactionsDialog.vue'))
-const RecurringDialog = defineAsyncComponent(() => import('./RecurringDialog.vue'))
 
 const { buckets, accounts, toConfirm, failed } = useSidebar(!starting)
-// Each dialog is loaded the first time it's opened, then kept, so it can close and hand focus back.
-const transactionsVisible = ref(false)
-const recurringVisible = ref(false)
-/** What the transactions dialog was opened on: a bucket, an account, or neither for everything. */
-const listedType = ref<TransactionType>()
-const listedAccount = ref<{ id: string; label: string }>()
-const transactionsOpened = ref(false)
-const recurringOpened = ref(false)
 
-const MENU_ICONS: Record<SidebarBucket, Component> = {
-  FIXED_COSTS: BUCKET_ICONS.fixedCosts,
-  GUILT_FREE: BUCKET_ICONS.guiltFree,
-  SAVINGS: BUCKET_ICONS.savings,
-  INVESTMENTS: BUCKET_ICONS.investments,
+/** What the Spending Plan page calls each bucket. */
+const PLAN_PART: Record<SidebarBucket, PlanPart> = {
+  FIXED_COSTS: 'fixedCosts',
+  GUILT_FREE: 'guiltFree',
+  SAVINGS: 'savings',
+  INVESTMENTS: 'investments',
 }
 
-function openTransactions(
-  on: { type?: TransactionType; account?: { id: string; label: string } } = {},
-) {
-  listedType.value = on.type
-  listedAccount.value = on.account
-  transactionsOpened.value = true
-  transactionsVisible.value = true
-}
-
-function openRecurring() {
-  recurringOpened.value = true
-  recurringVisible.value = true
-}
-
-function onChanged() {
-  void refreshSidebar()
-  emit('changed')
-}
+const route = useRoute()
+const onAccounts = computed(() => route?.path === '/accounts')
+/** The account showing on the Accounts page, when it's one of those listed here. */
+const shownAccount = computed(() =>
+  onAccounts.value
+    ? accounts.value?.find((account) => account.id === route.query.account)?.id
+    : undefined,
+)
 </script>
 
 <template>
@@ -80,29 +59,22 @@ function onChanged() {
       <House class="menu-icon" aria-hidden="true" />
       <span class="menu-name">Home</span>
     </RouterLink>
-    <button
-      type="button"
-      class="menu-row"
-      aria-haspopup="dialog"
-      :disabled="starting"
-      @click="openTransactions()"
-    >
+    <RouterLink to="/transactions" class="menu-row" exact-active-class="menu-row-active">
       <ReceiptText class="menu-icon" aria-hidden="true" />
       <span class="menu-name">Transactions</span>
-    </button>
-    <button
-      type="button"
+    </RouterLink>
+    <!-- Guesses waiting on an answer are why there's a count, so it goes straight to them. -->
+    <RouterLink
+      :to="{ path: '/recurring', query: toConfirm ? { show: 'possible' } : {} }"
       class="menu-row"
-      aria-haspopup="dialog"
-      :disabled="starting"
-      @click="openRecurring"
+      exact-active-class="menu-row-active"
     >
       <CalendarClock class="menu-icon" aria-hidden="true" />
       <span class="menu-name">Recurring</span>
       <span v-if="toConfirm" class="menu-count"
         >{{ toConfirm }}<span class="menu-hidden"> to confirm</span></span
       >
-    </button>
+    </RouterLink>
     <RouterLink to="/investments" class="menu-row" exact-active-class="menu-row-active">
       <TrendingUp class="menu-icon" aria-hidden="true" />
       <span class="menu-name">Investments</span>
@@ -124,20 +96,18 @@ function onChanged() {
       </RouterLink>
       <ul v-if="buckets" class="menu-tree" aria-label="Your buckets this month">
         <li v-for="bucket in buckets" :key="bucket.id">
-          <button
-            type="button"
+          <!-- Its own page is the one above, so only that row says it's the current page. -->
+          <RouterLink
+            :to="{ path: '/spending-plan', hash: `#${PLAN_PART[bucket.id]}` }"
             class="menu-row"
-            aria-haspopup="dialog"
-            :title="`See ${bucket.name} transactions`"
-            :disabled="starting"
-            @click="openTransactions({ type: bucket.id })"
+            aria-current-value="false"
           >
             <span class="tile" :style="{ '--tile': bucket.color }" aria-hidden="true">
-              <component :is="MENU_ICONS[bucket.id]" />
+              <component :is="BUCKET_ICONS[PLAN_PART[bucket.id]]" />
             </span>
             <span class="menu-name">{{ bucket.name }}</span>
             <span class="menu-value">{{ bucket.left }}</span>
-          </button>
+          </RouterLink>
         </li>
       </ul>
     </div>
@@ -152,21 +122,24 @@ function onChanged() {
       Accounts <ChevronDown :size="14" aria-hidden="true" />
     </button>
     <div v-show="accountsOpen" id="menu-accounts" class="menu-group">
-      <button
+      <RouterLink
         v-for="account in accounts"
         :key="account.id"
-        type="button"
+        :to="{ path: '/accounts', query: { account: account.id } }"
         class="menu-row"
-        aria-haspopup="dialog"
-        :title="`See ${account.name} transactions`"
-        :disabled="starting"
-        @click="openTransactions({ account })"
+        :class="{ 'menu-row-active': shownAccount === account.id }"
+        :aria-current-value="shownAccount === account.id ? 'page' : 'false'"
       >
         <AccountTile :type="account.type" :subtype="account.subtype" />
         <span class="menu-name">{{ account.name }}</span>
         <span class="menu-value">{{ account.amount }}</span>
-      </button>
-      <RouterLink to="/accounts" class="menu-row" exact-active-class="menu-row-active">
+      </RouterLink>
+      <RouterLink
+        to="/accounts"
+        class="menu-row"
+        :class="{ 'menu-row-active': onAccounts && !shownAccount }"
+        :aria-current-value="shownAccount ? 'false' : 'page'"
+      >
         <Landmark class="menu-icon" aria-hidden="true" />
         <span class="menu-name">All accounts</span>
       </RouterLink>
@@ -180,22 +153,6 @@ function onChanged() {
       <Settings class="menu-icon" aria-hidden="true" />
       <span class="menu-name">Settings</span>
     </RouterLink>
-
-    <TransactionsDialog
-      v-if="transactionsOpened"
-      v-model:visible="transactionsVisible"
-      v-model:type="listedType"
-      :account-id="listedAccount?.id"
-      :account-label="listedAccount?.label ?? 'All tracked accounts'"
-      @changed="onChanged"
-    />
-    <RecurringDialog
-      v-if="recurringOpened"
-      v-model:visible="recurringVisible"
-      account-label="All tracked accounts"
-      :start-on="toConfirm ? 'possible' : 'recurring'"
-      @changed="onChanged"
-    />
   </div>
 </template>
 

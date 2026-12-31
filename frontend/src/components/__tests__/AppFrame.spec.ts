@@ -63,14 +63,6 @@ describe('app frame', () => {
     expect(refreshHome).toHaveBeenCalledTimes(1)
   })
 
-  it('loads the page again when the sidebar changed something', async () => {
-    const { wrapper, refreshHome } = await mountFrame()
-    wrapper.getComponent({ name: 'AppSidebar' }).vm.$emit('changed')
-    await flushPromises()
-
-    expect(refreshHome).toHaveBeenCalledTimes(1)
-  })
-
   it('loads the page again after a long time away', async () => {
     const { refreshHome } = await mountFrame()
     const state = vi.spyOn(document, 'visibilityState', 'get')

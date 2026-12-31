@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import {
   getAccounts,
   getRecurringCandidates,
@@ -27,19 +28,6 @@ vi.mock('../../api/SpendingPlanService', () => ({
   getSpendingPlan: vi.fn<() => Promise<SpendingPlanResponse | null>>(),
   getGuiltFreeLeft: vi.fn<() => Promise<GuiltFreeLeftResponse | null>>(),
 }))
-vi.mock('../TransactionsDialog.vue', () => ({
-  __esModule: true,
-  default: {
-    name: 'TransactionsDialog',
-    props: ['visible', 'type', 'accountId', 'accountLabel'],
-    template: '<div />',
-  },
-}))
-vi.mock('../RecurringDialog.vue', () => ({
-  __esModule: true,
-  default: { name: 'RecurringDialog', props: ['visible', 'startOn'], template: '<div />' },
-}))
-
 function account(values: Partial<PlaidAccount>): PlaidAccount {
   return {
     account_id: 'checking',
@@ -98,10 +86,23 @@ beforeEach(() => {
   })
 })
 
-async function mountMenu(props = {}) {
-  const wrapper = mount(MainMenu, { props, global: { stubs: { RouterLink: RouterLinkStub } } })
+async function mountMenu(props = {}, at = '/') {
+  const page = { template: '<p />' }
+  const paths = ['/', '/transactions', '/recurring', '/investments', '/spending-plan', '/accounts']
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [...paths, '/settings'].map((path) => ({ path, component: page })),
+  })
+  await router.push(at)
+  const wrapper = mount(MainMenu, { props, global: { plugins: [router] } })
   await flushPromises()
   return wrapper
+}
+
+function link(wrapper: Awaited<ReturnType<typeof mountMenu>>, name: string) {
+  const found = wrapper.findAll('a.menu-row').find((row) => row.get('.menu-name').text() === name)
+  if (!found) throw new Error(`Link not found: ${name}`)
+  return found
 }
 
 function rows(wrapper: Awaited<ReturnType<typeof mountMenu>>, within: string) {
@@ -115,9 +116,6 @@ describe('MainMenu', () => {
 
     expect(getAccounts).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('Investments')
-    expect(
-      wrapper.findAll('button[aria-haspopup]').every((row) => 'disabled' in row.attributes()),
-    ).toBe(true)
   })
 
   it('shows what the plan has left in each bucket', async () => {
@@ -155,51 +153,45 @@ describe('MainMenu', () => {
     expect(rows(wrapper, '#menu-accounts')).toEqual(['Checking$625', 'Euros', 'All accounts'])
   })
 
-  it('opens a bucket’s or an account’s transactions, and everything from Transactions', async () => {
+  it('goes to a page from every row, with buckets and accounts as places on theirs', async () => {
     const wrapper = await mountMenu()
-    const opened = async (row: string) => {
-      await wrapper
-        .findAll('button.menu-row')
-        .find((button) => button.text().startsWith(row))!
-        .trigger('click')
-      await vi.dynamicImportSettled()
-      await flushPromises()
-      return wrapper.getComponent({ name: 'TransactionsDialog' }).props()
-    }
+    const goesTo = (name: string) => link(wrapper, name).attributes('href')
 
-    expect(await opened('Guilt-free')).toMatchObject({
-      visible: true,
-      type: 'GUILT_FREE',
-      accountId: undefined,
-      accountLabel: 'All tracked accounts',
-    })
-    expect(await opened('Checking')).toMatchObject({
-      type: undefined,
-      accountId: 'checking',
-      accountLabel: 'Checking ••1234',
-    })
-    expect(await opened('Transactions')).toMatchObject({
-      type: undefined,
-      accountId: undefined,
-      accountLabel: 'All tracked accounts',
-    })
+    expect(goesTo('Transactions')).toBe('/transactions')
+    expect(goesTo('Recurring')).toBe('/recurring')
+    expect(goesTo('Guilt-free')).toBe('/spending-plan#guiltFree')
+    expect(goesTo('Checking')).toBe('/accounts?account=checking')
+    expect(goesTo('All accounts')).toBe('/accounts')
+    // The only buttons fold the sections.
+    expect(wrapper.findAll('button').map((button) => button.text())).toEqual(['Plan', 'Accounts'])
   })
 
-  it('counts what’s waiting to be confirmed, and opens recurring on it', async () => {
+  it('marks the page you’re on, or the account showing on it', async () => {
+    const active = async (at: string) => {
+      const wrapper = await mountMenu({}, at)
+      const names = wrapper.findAll('.menu-row-active .menu-name').map((name) => name.text())
+      const current = wrapper.findAll('[aria-current="page"] .menu-name').map((name) => name.text())
+      expect(current).toEqual(names)
+      return names
+    }
+
+    expect(await active('/spending-plan')).toEqual(['Spending Plan'])
+    expect(await active('/recurring?show=possible')).toEqual(['Recurring'])
+    expect(await active('/accounts')).toEqual(['All accounts'])
+    expect(await active('/accounts?account=checking')).toEqual(['Checking'])
+    // One that isn't listed here is still on that page.
+    expect(await active('/accounts?account=untracked')).toEqual(['All accounts'])
+  })
+
+  it('counts what’s waiting to be confirmed, and links straight to it', async () => {
     vi.mocked(getRecurringCandidates).mockResolvedValue([
       { status: 'SUGGESTED' },
       { status: 'DISMISSED' },
     ] as RecurringCandidate[])
-    const wrapper = await mountMenu()
+    const recurring = link(await mountMenu(), 'Recurring')
 
-    const recurring = wrapper.findAll('button[aria-haspopup]')[1]!
     expect(recurring.text()).toBe('Recurring1 to confirm')
-    await recurring.trigger('click')
-    await vi.dynamicImportSettled()
-    await flushPromises()
-
-    const dialog = wrapper.getComponent({ name: 'RecurringDialog' })
-    expect(dialog.props()).toMatchObject({ visible: true, startOn: 'possible' })
+    expect(recurring.attributes('href')).toBe('/recurring?show=possible')
   })
 
   it('keeps the last amounts when they can’t load again, and offers to try again', async () => {

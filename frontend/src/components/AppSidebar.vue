@@ -1,30 +1,28 @@
 <script setup lang="ts">
 import { House, Landmark, ReceiptText, Settings, TrendingUp, Wallet } from '@lucide/vue'
+import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import MainMenu from './MainMenu.vue'
+import { lastActivityList } from '../activityList'
 import { useMediaQuery } from '../useMediaQuery'
 
 defineProps<{
   /** Shown before sign-in is ready, when the user's own figures can't load yet. */
   starting?: boolean
 }>()
-defineEmits<{
-  /** Something was changed from the sidebar's lists, so the page should load its own again. */
-  changed: []
-}>()
 
 const logoUrl = `${import.meta.env.BASE_URL}logo.svg`
 
 const wide = useMediaQuery('(min-width: 1200px)')
 
-const items = [
+const items = computed(() => [
   { name: 'Home', to: '/', icon: House },
-  { name: 'Activity', to: '/activity', icon: ReceiptText },
+  { name: 'Activity', to: `/${lastActivityList.value}`, icon: ReceiptText },
   { name: 'Plan', to: '/spending-plan', icon: Wallet },
   { name: 'Investments', to: '/investments', icon: TrendingUp },
   { name: 'Accounts', to: '/accounts', icon: Landmark },
   { name: 'Settings', to: '/settings', icon: Settings, bottom: true },
-]
+])
 
 const route = useRoute()
 
@@ -45,7 +43,7 @@ function toTop(to: string) {
       <span class="rail-wordmark" aria-hidden="true">Money Buckets</span>
     </RouterLink>
 
-    <MainMenu v-if="wide" :starting="starting" @changed="$emit('changed')" />
+    <MainMenu v-if="wide" :starting="starting" />
     <ul v-else class="rail-items">
       <li v-for="item in items" :key="item.name" :class="{ 'rail-bottom': item.bottom }">
         <RouterLink

@@ -17,7 +17,7 @@ import Skeleton from 'primevue/skeleton'
 import BalanceTimeline from '../components/BalanceTimeline.vue'
 import GuiltFreeProgress from '../components/GuiltFreeProgress.vue'
 import InfoTip from '../components/InfoTip.vue'
-import { NARROW_QUERY, PHONE_QUERY, useMediaQuery } from '../useMediaQuery'
+import { PHONE_QUERY, useMediaQuery } from '../useMediaQuery'
 import PageHeader from '../components/PageHeader.vue'
 import RollingFigure from '../components/RollingFigure.vue'
 import SpendingRing from '../components/SpendingRing.vue'
@@ -25,9 +25,7 @@ import SpendingPlanDialog from '../components/SpendingPlanDialog.vue'
 import SameInstitutionNotices from '../components/SameInstitutionNotices.vue'
 import SkeletonRows from '../components/SkeletonRows.vue'
 import TransactionEditor from '../components/TransactionEditor.vue'
-import RecurringDialog from '../components/RecurringDialog.vue'
 import ReconnectNotice from '../components/ReconnectNotice.vue'
-import TransactionsDialog from '../components/TransactionsDialog.vue'
 import PayeeIcon from '../components/PayeeIcon.vue'
 import { closePlaidLink, openMultiItemLink } from '../plaid/plaidLink'
 import {
@@ -45,7 +43,6 @@ import {
   type RecurringCandidate,
   type RecurringStream,
   type SpendingByBucket,
-  type TransactionType,
 } from '../api/PlaidService'
 import {
   getGuiltFreeLeft,
@@ -110,10 +107,6 @@ const recurringError = ref('')
 const spendingError = ref('')
 const itemIds = ref<string[]>([])
 const transactions = ref<PlaidTransaction[]>([])
-const allTransactionsVisible = ref(false)
-const listedType = ref<TransactionType>()
-const allRecurringVisible = ref(false)
-const recurringStartTab = ref<'recurring' | 'possible'>('recurring')
 // The transaction whose payee the user is correcting or saying repeats.
 const editing = ref<PlaidTransaction>()
 const editorVisible = ref(false)
@@ -352,24 +345,15 @@ function edit(transaction: PlaidTransaction) {
   editorVisible.value = true
 }
 
-// Wide screens list everything in a dialog over Home; the rest have the Activity page for it.
-const listsOnActivity = useMediaQuery(NARROW_QUERY)
 const router = useRouter()
 
+/** View all means every transaction, whatever that page was narrowed to last. */
 function openTransactions() {
-  // View all means every transaction, whatever was picked in the dialog last time.
-  listedType.value = undefined
-  if (!listsOnActivity.value) allTransactionsVisible.value = true
-  else void router.push({ name: 'activity', query: { show: 'transactions' } })
+  void router.push({ name: 'transactions', query: { show: 'all' } })
 }
 
-function openRecurring(tab: 'recurring' | 'possible') {
-  if (listsOnActivity.value) {
-    void router.push({ name: 'activity', query: { show: tab } })
-    return
-  }
-  recurringStartTab.value = tab
-  allRecurringVisible.value = true
+function openRecurring(show: 'recurring' | 'possible') {
+  void router.push({ name: 'recurring', query: { show } })
 }
 
 function isOpen(row: { key: string; startsOpen: boolean }) {
@@ -1037,7 +1021,6 @@ async function openPlaidLink() {
                   severity="secondary"
                   size="small"
                   text
-                  aria-haspopup="dialog"
                   class="view-all-button"
                   @click="openTransactions"
                 />
@@ -1410,7 +1393,6 @@ async function openPlaidLink() {
                   size="small"
                   text
                   class="view-all-button"
-                  aria-haspopup="dialog"
                   @click="openRecurring('recurring')"
                 />
               </div>
@@ -1554,7 +1536,6 @@ async function openPlaidLink() {
                     size="small"
                     text
                     class="candidates-more"
-                    aria-haspopup="dialog"
                     @click="openRecurring('possible')"
                   />
                 </div>
@@ -1597,20 +1578,6 @@ async function openPlaidLink() {
         </div>
       </main>
     </div>
-    <TransactionsDialog
-      v-model:visible="allTransactionsVisible"
-      v-model:type="listedType"
-      :account-id="selectedAccountId"
-      :account-label="selectedAccountLabel"
-      @changed="loadCards()"
-    />
-    <RecurringDialog
-      v-model:visible="allRecurringVisible"
-      :start-on="recurringStartTab"
-      :account-id="selectedAccountId"
-      :account-label="selectedAccountLabel"
-      @changed="loadCards()"
-    />
     <TransactionEditor
       v-model:visible="editorVisible"
       :transaction="editing"

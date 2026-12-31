@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { CloudOff, Landmark, Plus } from '@lucide/vue'
-import { onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import { onDeactivated, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import SkeletonRows from '../components/SkeletonRows.vue'
@@ -10,7 +11,10 @@ import AccountSettings from '../components/AccountSettings.vue'
 import ReconnectNotice from '../components/ReconnectNotice.vue'
 import SameInstitutionNotices from '../components/SameInstitutionNotices.vue'
 import { getAccounts, type PlaidAccount, type PlaidItem } from '../api/PlaidService'
+import { getBalanceHistory, type BalanceHistory } from '../api/InvestmentsService'
+import { rangeStart } from '../investments/history'
 import { refreshSidebar } from '../sidebar'
+import { TAB_BAR_QUERY, useMediaQuery } from '../useMediaQuery'
 import { closePlaidLink, linkItems } from '../plaid/plaidLink'
 
 const accounts = ref<PlaidAccount[]>([])
@@ -20,6 +24,30 @@ watch(accounts, (_, before) => {
 })
 const loading = ref(true)
 const loadError = ref(false)
+/** Each account's balance over the last three months. */
+const history = ref<BalanceHistory>()
+const historyFailed = ref(false)
+const list = useTemplateRef<{ refresh: () => Promise<unknown> }>('list')
+
+/** The account picked, which is in the address so the sidebar can link to it and show it. */
+const route = useRoute()
+const router = useRouter()
+const selected = ref<string>()
+watch(
+  () => (route.name === 'accounts' ? (route.query.account ?? '') : undefined),
+  (asked) => {
+    if (asked !== undefined) selected.value = typeof asked === 'string' && asked ? asked : undefined
+  },
+  { immediate: true },
+)
+const inSheet = useMediaQuery(TAB_BAR_QUERY)
+
+function onSelected(id?: string) {
+  selected.value = id
+  // A sheet has a step of its own in the history, which this would replace.
+  if (!inSheet.value) void router.replace({ query: { account: id } })
+}
+
 const linking = ref(false)
 const linkError = ref('')
 // Older connections to the bank just linked, which the user may want to remove.
@@ -37,6 +65,7 @@ onUnmounted(() => {
 async function load() {
   loading.value = true
   loadError.value = false
+  void loadHistory()
   try {
     accounts.value = await getAccounts()
   } catch {
@@ -46,9 +75,23 @@ async function load() {
   }
 }
 
+/** The list is complete without it, so it can arrive later. The last answer stays if it fails. */
+async function loadHistory() {
+  try {
+    const loaded = await getBalanceHistory(rangeStart('3M', new Date()))
+    if (disposed) return
+    history.value = loaded
+    historyFailed.value = false
+  } catch {
+    if (!disposed && !history.value) historyFailed.value = true
+  }
+}
+
 /** Loads the accounts again behind what's on screen, which stays if that fails. */
 async function refresh() {
   if (loadError.value) return load()
+  void loadHistory()
+  void list.value?.refresh()
   try {
     const loaded = await getAccounts()
     if (!disposed) accounts.value = loaded
@@ -154,7 +197,15 @@ function onOlderRemoved(itemIds: string[]) {
         </div>
       </section>
 
-      <AccountSettings v-else v-model:accounts="accounts" />
+      <AccountSettings
+        v-else
+        ref="list"
+        v-model:accounts="accounts"
+        :selected="selected"
+        :history="history"
+        :history-failed="historyFailed"
+        @update:selected="onSelected"
+      />
     </div>
   </main>
 </template>
@@ -171,12 +222,11 @@ function onOlderRemoved(itemIds: string[]) {
   overflow: auto;
 }
 
-/* Capped so each account's balance and switches stay close to its name. */
 .accounts-content {
   display: grid;
   gap: 1.25rem;
   width: 100%;
-  max-width: 64rem;
+  max-width: 84rem;
 }
 
 .page-loading {

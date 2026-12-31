@@ -1,45 +1,49 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import RecurringList from '../components/RecurringList.vue'
 import TransactionsList from '../components/TransactionsList.vue'
 import type { TransactionType } from '../api/PlaidService'
 import { accountLabel, useSelectedAccount } from '../accounts/useSelectedAccount'
+import { lastActivityList, type ActivityList } from '../activityList'
 import { refreshSidebar } from '../sidebar'
-
-type List = 'transactions' | 'recurring'
+import { NARROW_QUERY, useMediaQuery } from '../useMediaQuery'
 
 const route = useRoute()
-const list = ref<List>('transactions')
+const list = ref<ActivityList>('transactions')
 /** The one type of transaction listed, or all of them. */
 const transactionType = ref<TransactionType>()
 const recurringStart = ref<'recurring' | 'possible'>('recurring')
 // Both lists keep their place once opened, like the pages themselves.
-const opened = ref(new Set<List>())
+const opened = ref(new Set<ActivityList>())
 const transactions = useTemplateRef('transactions')
 const recurring = useTemplateRef('recurring')
 const { accounts, selectedAccountId, load, follow, select } = useSelectedAccount()
 void load()
 
+/** The full sidebar has both lists; without it they're tabs on a page called Activity. */
+const tabbed = useMediaQuery(NARROW_QUERY)
+const title = computed(() => {
+  if (tabbed.value) return 'Activity'
+  return list.value === 'transactions' ? 'Transactions' : 'Recurring'
+})
 const offersAccountChoice = computed(() => accounts.value.length > 1)
 
-function show(next: List) {
-  list.value = next
-  opened.value.add(next)
-}
-show('transactions')
-
-// Home links to one list or the other; opening the page from its tab keeps the last one.
+// Which list shows is in the address. A link can also ask for every transaction, or for one of the
+// recurring lists; otherwise each is as it was left.
 watch(
-  () => (route.name === 'activity' ? route.fullPath : undefined),
-  () => {
-    const asked = route.query.show
-    if (route.name !== 'activity' || typeof asked !== 'string') return
-    if (asked === 'recurring' || asked === 'possible') recurringStart.value = asked
-    // Home's View all means every transaction, whatever was picked here last.
-    if (asked === 'transactions') transactionType.value = undefined
-    show(asked === 'transactions' ? 'transactions' : 'recurring')
+  () => [route.name, route.query.show] as const,
+  ([name, asked]) => {
+    if (name !== 'transactions' && name !== 'recurring') return
+    list.value = name
+    lastActivityList.value = name
+    opened.value.add(name)
+    if (name === 'transactions' && asked === 'all') transactionType.value = undefined
+    if (name === 'recurring' && (asked === 'recurring' || asked === 'possible')) {
+      recurringStart.value = asked
+      recurring.value?.show(asked)
+    }
   },
   { immediate: true },
 )
@@ -57,7 +61,7 @@ async function refresh() {
 defineExpose({ refresh })
 
 /** An answer in one list shows in the other, and in the sidebar's amounts. */
-function onChanged(from: List) {
+function onChanged(from: ActivityList) {
   void refreshSidebar()
   void (from === 'transactions' ? recurring.value : transactions.value)?.refresh()
 }
@@ -65,27 +69,30 @@ function onChanged(from: List) {
 
 <template>
   <main class="activity-page page-scroller" aria-labelledby="activity-heading">
-    <PageHeader title="Activity" heading-id="activity-heading" />
+    <PageHeader :title="title" heading-id="activity-heading">
+      <select
+        v-if="!tabbed && offersAccountChoice"
+        class="quiet-select"
+        aria-label="Account"
+        :value="selectedAccountId ?? ''"
+        @change="onAccountChange"
+      >
+        <option value="">All tracked accounts</option>
+        <option v-for="account in accounts" :key="account.account_id" :value="account.account_id">
+          {{ accountLabel(account) }}
+        </option>
+      </select>
+    </PageHeader>
 
-    <div class="controls">
-      <div class="lists" role="group" aria-label="What to list">
-        <button
-          type="button"
-          class="list-option"
-          :aria-pressed="list === 'transactions'"
-          @click="show('transactions')"
-        >
+    <div v-if="tabbed" class="controls">
+      <nav class="lists" aria-label="What to list">
+        <RouterLink to="/transactions" replace class="list-option" exact-active-class="list-shown">
           Transactions
-        </button>
-        <button
-          type="button"
-          class="list-option"
-          :aria-pressed="list === 'recurring'"
-          @click="show('recurring')"
-        >
+        </RouterLink>
+        <RouterLink to="/recurring" replace class="list-option" exact-active-class="list-shown">
           Recurring
-        </button>
-      </div>
+        </RouterLink>
+      </nav>
       <select
         v-if="offersAccountChoice"
         class="quiet-select"
@@ -113,6 +120,7 @@ function onChanged(from: List) {
       v-if="opened.has('recurring')"
       v-show="list === 'recurring'"
       ref="recurring"
+      class="recurring-list"
       inline
       :account-id="selectedAccountId"
       :start-on="recurringStart"
@@ -137,6 +145,12 @@ function onChanged(from: List) {
   flex: none;
 }
 
+/* A name and an amount are easier to match up when they aren't a whole screen apart. */
+.recurring-list {
+  width: 100%;
+  max-width: 52rem;
+}
+
 .controls {
   display: flex;
   align-items: center;
@@ -153,22 +167,20 @@ function onChanged(from: List) {
 
 .list-option {
   position: relative;
+  display: flex;
+  align-items: center;
   min-height: var(--app-touch-target);
-  padding: 0;
   color: var(--app-text-secondary);
-  font: inherit;
   font-size: var(--text-base);
   font-weight: 500;
-  cursor: pointer;
-  background: none;
-  border: 0;
+  text-decoration: none;
 }
 
-.list-option[aria-pressed='true'] {
+.list-shown {
   color: var(--app-text);
 }
 
-.list-option[aria-pressed='true']::after {
+.list-shown::after {
   position: absolute;
   right: 0;
   bottom: 0.375rem;

@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { enableAutoUnmount, mount, RouterLinkStub } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import SpendingPlanOverview from '../SpendingPlanOverview.vue'
+import type { SpendingByBucket } from '../../api/PlaidService'
 import type { PlanShareResponse } from '../../api/SpendingPlanService'
+import { bucketSpending, charge, spendingOf } from '../../spendingPlan/__tests__/spendingFixture'
 import { evaluationResponse } from '../../spendingPlan/__tests__/evaluationFixture'
 import { defaultPlan } from '../../spendingPlan/plan'
 import { fromEvaluation, type SavedPlan } from '../../spendingPlan/savedPlan'
@@ -63,11 +65,39 @@ const plan: SavedPlan = {
   },
 }
 
-function mountOverview(saved: SavedPlan = plan) {
+/** The first days of a month: rent paid, one subscription, and lunch. */
+const spending = spendingOf(
+  bucketSpending('FIXED_COSTS', [
+    charge({ merchant_name: 'Landlord', amount: 1450, plan_line: 'Rent/mortgage' }),
+    charge({ merchant_name: 'Netflix', amount: 15.49, plan_line: 'Subscriptions' }),
+  ]),
+  bucketSpending('GUILT_FREE', [charge({ merchant_name: 'Cafe', amount: 20 })]),
+)
+
+function mountOverview(
+  saved: SavedPlan = plan,
+  props: { spending?: SpendingByBucket; spendingFailed?: boolean } = { spending },
+) {
   return mount(SpendingPlanOverview, {
-    props: { plan: saved },
+    props: { plan: saved, ...props },
     global: { stubs: { RouterLink: RouterLinkStub }, plugins: [[PrimeVue, { unstyled: true }]] },
   })
+}
+
+function meter(wrapper: ReturnType<typeof mountOverview>, title: string) {
+  return wrapper.get(`.meter[aria-label="${title}"]`)
+}
+
+function section(wrapper: ReturnType<typeof mountOverview>, id: string) {
+  return wrapper.get(`[aria-labelledby="overview-${id}-heading"]`)
+}
+
+function line(wrapper: ReturnType<typeof mountOverview>, name: string) {
+  const found = wrapper
+    .findAll('.plan-line')
+    .find((element) => element.get('.line-name').text().startsWith(name))
+  if (!found) throw new Error(`Line not found: ${name}`)
+  return found
 }
 
 function button(wrapper: ReturnType<typeof mountOverview>, label: string) {
@@ -85,35 +115,105 @@ describe('spending plan overview', () => {
     expect(wrapper.text()).toContain('Saved Sep 22, 2026')
   })
 
-  it('breaks income into the four buckets with shares and targets', () => {
+  it('says what’s left overall and in each bucket', () => {
     const wrapper = mountOverview()
 
-    expect(wrapper.get('[aria-label="Fixed costs amount"]').text()).toBe('$1,699.10')
-    expect(wrapper.get('[aria-label="Investments amount"]').text()).toBe('$600')
-    expect(wrapper.get('[aria-label="Savings amount"]').text()).toBe('$200')
-    expect(wrapper.get('[aria-label="Guilt-free spending amount"]').text()).toBe('$3,300.90')
-    expect(wrapper.text()).toContain('Target 50–60%')
-    expect(wrapper.text()).toContain('Target ~10%')
-    expect(wrapper.get('[role="img"]').attributes('aria-label')).toBe(
-      'How income splits: Fixed costs 29%, Investments 10%, Savings 3%, Guilt-free spending 57%',
-    )
-    expect(wrapper.findAll('.split-segment')).toHaveLength(4)
+    expect(wrapper.get('#plan-left-heading').text()).toContain('Left in your plan for')
+    // 5,200 less 1,485.49; the 401(k) never reached the bank, so it isn't taken off.
+    expect(wrapper.get('.headline-amount').text()).toBe('$3,715')
+    expect(meter(wrapper, 'Fixed costs').text()).toContain('$234 left')
+    expect(meter(wrapper, 'Fixed costs').text()).toContain('$1,465 of $1,699')
+    expect(meter(wrapper, 'Guilt-free spending').text()).toContain('$3,281 left')
+    expect(meter(wrapper, 'Savings').text()).toContain('$200 left')
+    // Reaching the amount is the goal when it's money put away.
+    expect(meter(wrapper, 'Investments').text()).toContain('All set')
   })
 
-  it('lists planned lines with their breakdowns and skips blank ones', () => {
-    const wrapper = mountOverview()
-    const fixedCosts = wrapper.get('[aria-labelledby="overview-fixedCosts-heading"]')
+  it('gives each bucket’s share of income and its target', () => {
+    const shares = mountOverview().get('[aria-label="How your income splits"]').text()
 
-    expect(fixedCosts.text()).toContain('Rent/mortgage')
-    expect(fixedCosts.text()).toContain('Netflix')
-    expect(fixedCosts.text()).toContain('$27.48')
-    expect(fixedCosts.text()).not.toContain('Clothes')
-    expect(wrapper.get('[aria-labelledby="overview-investments-heading"]').text()).toContain(
-      'From paycheck',
-    )
-    expect(wrapper.get('[aria-labelledby="overview-investments-heading"]').text()).not.toContain(
-      'Roth IRA',
-    )
+    expect(shares).toContain('Fixed costs 29%')
+    expect(shares).toContain('Target 50–60%')
+    expect(shares).toContain('Target ~10%')
+  })
+
+  it('says how much is over the plan', () => {
+    const wrapper = mountOverview(plan, {
+      spending: spendingOf(bucketSpending('GUILT_FREE', [charge({ amount: 5300 })])),
+    })
+
+    expect(wrapper.get('#plan-left-heading').text()).toContain('Over your plan for')
+    expect(wrapper.get('.headline-amount').text()).toBe('$100')
+    expect(meter(wrapper, 'Guilt-free spending').text()).toContain('$1,999 over')
+  })
+
+  it('opens a line to what’s planned and what went out', async () => {
+    const wrapper = mountOverview()
+    const subscriptions = line(wrapper, 'Subscriptions')
+
+    expect(subscriptions.text()).toContain('$15 of $27')
+    expect(subscriptions.find('.plan-bar').exists()).toBe(true)
+    // Paid in full, so there's a check in place of a bar.
+    expect(line(wrapper, 'Rent/mortgage').find('.plan-bar').exists()).toBe(false)
+    expect(line(wrapper, 'Rent/mortgage').find('[aria-label="Done"]').exists()).toBe(true)
+
+    await subscriptions.get('button').trigger('click')
+
+    expect(subscriptions.get('button').attributes('aria-expanded')).toBe('true')
+    expect(subscriptions.get('.line-details').text()).toContain('Spotify')
+    expect(subscriptions.get('.line-details').text()).toContain('$15.49')
+  })
+
+  it('skips lines left blank', () => {
+    const wrapper = mountOverview()
+
+    expect(section(wrapper, 'fixedCosts').text()).not.toContain('Clothes')
+    expect(section(wrapper, 'investments').text()).not.toContain('Roth IRA')
+  })
+
+  it('folds lines with nothing on them into one row once some have', async () => {
+    const wrapper = mountOverview(plan, {
+      spending: spendingOf(
+        bucketSpending('FIXED_COSTS', [charge({ amount: 1450, plan_line: 'Rent/mortgage' })]),
+      ),
+    })
+    const fixedCosts = section(wrapper, 'fixedCosts')
+
+    const fold = fixedCosts.get('.quiet-toggle')
+    expect(fold.text()).toContain('2 more, nothing yet')
+    expect(fold.text()).toContain('Subscriptions, Buffer')
+    expect(fold.text()).toContain('$249')
+    expect(fixedCosts.findAll('.plan-line')).toHaveLength(1)
+
+    await fold.trigger('click')
+    expect(fixedCosts.findAll('.plan-line')).toHaveLength(3)
+  })
+
+  it('lists the whole plan while nothing has gone out', () => {
+    const wrapper = mountOverview(plan, { spending: spendingOf() })
+
+    expect(wrapper.find('.quiet-toggle').exists()).toBe(false)
+    expect(section(wrapper, 'fixedCosts').findAll('.plan-line')).toHaveLength(3)
+  })
+
+  it('shows the plan alone, and says so, when spending can’t be loaded', async () => {
+    const wrapper = mountOverview(plan, { spendingFailed: true })
+
+    expect(wrapper.text()).toContain('We couldn’t load this month’s spending')
+    expect(wrapper.find('.plan-bar').exists()).toBe(false)
+    expect(meter(wrapper, 'Fixed costs').text()).toContain('$1,699.10')
+    expect(line(wrapper, 'Rent/mortgage').text()).toContain('$1,450')
+
+    await button(wrapper, 'Try again').trigger('click')
+    expect(wrapper.emitted('retrySpending')).toHaveLength(1)
+  })
+
+  it('says when some spending is still being sorted', () => {
+    const wrapper = mountOverview(plan, {
+      spending: spendingOf(bucketSpending('UNSORTED', [charge({ amount: 80 })])),
+    })
+
+    expect(wrapper.text()).toContain('$80 is still being sorted, so this may change.')
   })
 
   it('says when a paycheck line is a percent of gross pay', () => {
@@ -128,29 +228,27 @@ describe('spending plan overview', () => {
       },
     })
 
-    expect(wrapper.get('[aria-labelledby="overview-investments-heading"]').text()).toContain(
-      'From paycheck · 6% of gross pay',
-    )
+    expect(section(wrapper, 'investments').text()).toContain('From your paycheck · 6% of gross pay')
   })
 
   it('lists the miscellaneous buffer under fixed costs, unless it is zero', () => {
-    const wrapper = mountOverview()
-    const fixedCosts = wrapper.get('[aria-labelledby="overview-fixedCosts-heading"]')
-
-    expect(fixedCosts.get('.buffer-line').text()).toBe('Miscellaneous buffer (15%) $221.62')
-    expect(fixedCosts.get('.bucket-total').text()).toBe('$1,699.10')
+    const buffer = '[aria-label="Miscellaneous buffer (15%) $221.62, change"]'
+    expect(section(mountOverview(), 'fixedCosts').find(buffer).exists()).toBe(true)
 
     const withoutBuffer = mountOverview({
       ...plan,
       bufferPercent: 0,
-      evaluation: fromEvaluation({
-        ...evaluation,
-        buffer: 0,
-        buckets: { ...evaluation.buckets, FIXED_COSTS: part(1477.48, 25, 'below', 50, 60) },
-      }),
+      evaluation: fromEvaluation({ ...evaluation, buffer: 0 }),
     })
-    expect(withoutBuffer.find('.buffer-line').exists()).toBe(false)
-    expect(withoutBuffer.get('[aria-label="Fixed costs amount"]').text()).toBe('$1,477.48')
+    expect(withoutBuffer.text()).not.toContain('Miscellaneous buffer')
+  })
+
+  it('asks for one bucket’s transactions', async () => {
+    const wrapper = mountOverview()
+
+    await wrapper.get('[aria-label="See transactions: Savings"]').trigger('click')
+
+    expect(wrapper.emitted('openTransactions')).toEqual([['SAVINGS']])
   })
 
   it('opens the buffer for changing when it is clicked', async () => {
@@ -185,10 +283,9 @@ describe('spending plan overview', () => {
       ),
     })
 
-    expect(wrapper.text()).toContain('106% · over target')
-    expect(wrapper.text()).toContain('-37% · over income')
-    expect(wrapper.get('[aria-label="Guilt-free spending amount"]').text()).toBe('-$960')
-    expect(wrapper.findAll('.split-segment')).toHaveLength(3)
+    const shares = wrapper.get('[aria-label="How your income splits"]').text()
+    expect(shares).toContain('Fixed costs 106% · over target')
+    expect(shares).toContain('Guilt-free spending -37% · over income')
   })
 
   it('asks for take-home pay when the plan has none', () => {
@@ -199,9 +296,11 @@ describe('spending plan overview', () => {
       evaluation: fromEvaluation(evaluationResponse()),
     })
 
-    expect(wrapper.text()).toContain('Add your take-home pay to see how it splits.')
-    expect(wrapper.find('[role="img"]').exists()).toBe(false)
-    expect(wrapper.findAll('.bucket-empty')).toHaveLength(3)
+    expect(wrapper.text()).toContain('Add your take-home pay to see what’s left.')
+    expect(wrapper.find('.headline-amount').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="How your income splits"]').exists()).toBe(false)
+    // Only guilt-free spending, which needs no plan, has anything to list.
+    expect(wrapper.findAll('.bucket-empty')).toHaveLength(2)
   })
 
   it('asks the page to start over, and links to the accounts it is built from', async () => {

@@ -32,11 +32,12 @@ import {
   formatShortChange,
   latestValue,
   rangeStart,
+  sumOfPoints,
   type Change,
   type Range,
 } from '../investments/history'
 import { PHONE_QUERY, useMediaQuery } from '../useMediaQuery'
-import { formatMoney } from '../money'
+import { formatMoney, formatWholeDollars } from '../money'
 import { gray } from '../palette'
 import { PLAN_COLORS } from '../spendingPlan/plan'
 import { closePlaidLink, linkItem } from '../plaid/plaidLink'
@@ -47,11 +48,11 @@ const NET_WORTH_COLOR = gray[900]
 type Group = 'investments' | 'bank' | 'debts'
 
 const GROUPS: { id: Group; heading: string; color: string }[] = [
-  { id: 'investments', heading: 'Investment accounts', color: PLAN_COLORS.investments },
-  // Blue is for fixed costs, so bank accounts are drawn in ink like net worth.
-  { id: 'bank', heading: 'Bank accounts', color: gray[900] },
-  // Mid gray against bank accounts' ink, so the two sections read apart at the same weight.
-  { id: 'debts', heading: 'Credit cards and loans', color: gray[500] },
+  { id: 'investments', heading: 'Invested', color: PLAN_COLORS.investments },
+  // Blue is for fixed costs, so cash is drawn in ink like net worth.
+  { id: 'bank', heading: 'Cash', color: gray[900] },
+  // Mid gray against cash's ink, so the two read apart at the same weight.
+  { id: 'debts', heading: 'Owed', color: gray[500] },
 ]
 
 // "brokerage" is Plaid's legacy name for the investment type.
@@ -100,7 +101,8 @@ const history = ref<BalanceHistory>()
 const linking = ref(false)
 const linkError = ref('')
 const sameInstitution = ref<PlaidItem[]>([])
-// The account the big chart shows instead of net worth, if the user picked one.
+// What the big chart shows instead of net worth, if the user picked something: an account, or one of
+// the groups by its id.
 const focusedId = ref<string>()
 const figure = useTemplateRef<HTMLElement>('figure')
 // The account being left out of net worth or added back; one is saved at a time.
@@ -121,8 +123,8 @@ const accountChanges = computed(() =>
 )
 
 /**
- * A row for every account that makes up net worth, as it counts toward it: a debt below zero,
- * and a shared account at the user's share. Accounts the user left out have no row; they're
+ * A row for every account that makes up net worth, a shared one at the user's share. Debts are what's
+ * owed, above zero, so up always means owing more. Accounts the user left out have no row; they're
  * listed under the rest to add back.
  */
 const rows = computed(() =>
@@ -130,7 +132,7 @@ const rows = computed(() =>
     const account = accounts.value.find((candidate) => candidate.account_id === series.account_id)
     const group = account ? GROUP_OF[account.type] : undefined
     if (!account || !group || !account.counts_in_net_worth) return []
-    const points = towardNetWorth(series.points, account, group)
+    const points = yourShare(series.points, account)
     return [
       {
         id: series.account_id,
@@ -149,11 +151,23 @@ const rows = computed(() =>
   }),
 )
 
+/** The three things net worth is made of, each with its accounts and what they add up to. */
 const accountGroups = computed(() =>
-  GROUPS.map((group) => ({
-    ...group,
-    rows: rows.value.filter((row) => row.group === group.id),
-  })),
+  GROUPS.map((group) => {
+    const listed = rows.value.filter((row) => row.group === group.id)
+    const notInDollars = new Set(history.value?.left_out_of_net_worth)
+    // Only what net worth counts, so the three explain it: other currencies can't be added in.
+    const points = sumOfPoints(
+      listed.filter((row) => !notInDollars.has(row.id)).map((row) => row.points),
+    )
+    return {
+      ...group,
+      rows: listed,
+      points,
+      value: latestValue(points),
+      change: changeOver(points),
+    }
+  }),
 )
 
 /** Accounts of a kind net worth counts that the user chose to leave out of it. */
@@ -169,6 +183,9 @@ const leftOut = computed(() =>
 
 // An account that's since been dropped or left out of net worth has no row to focus.
 const focused = computed(() => rows.value.find((row) => row.id === focusedId.value))
+const focusedGroup = computed(() =>
+  accountGroups.value.find((group) => group.id === focusedId.value && group.points.length),
+)
 
 /** What the big chart shows: net worth, or the account in focus. */
 const shown = computed(() =>
@@ -180,22 +197,33 @@ const shown = computed(() =>
         points: focused.value.points,
         value: focused.value.value,
         change: focused.value.change,
+        debt: focused.value.group === 'debts',
       }
-    : {
-        label: 'Net worth',
-        detail: '',
-        color: NET_WORTH_COLOR,
-        points: netWorth.value,
-        value: netWorthValue.value,
-        change: netWorthChange.value,
-      },
+    : focusedGroup.value
+      ? {
+          label: focusedGroup.value.heading,
+          detail: '',
+          color: focusedGroup.value.color,
+          points: focusedGroup.value.points,
+          value: focusedGroup.value.value,
+          change: focusedGroup.value.change,
+          debt: focusedGroup.value.id === 'debts',
+        }
+      : {
+          label: 'Net worth',
+          detail: '',
+          color: NET_WORTH_COLOR,
+          points: netWorth.value,
+          value: netWorthValue.value,
+          change: netWorthChange.value,
+          debt: false,
+        },
 )
 
-function towardNetWorth(points: BalancePoint[], account: PlaidAccount, group: Group) {
-  const sign = group === 'debts' ? -1 : 1
+function yourShare(points: BalancePoint[], account: PlaidAccount) {
   return points.map((point) => ({
     date: point.date,
-    value: (sign * Math.round(point.value * account.share_percent)) / 100,
+    value: Math.round(point.value * account.share_percent) / 100,
   }))
 }
 
@@ -215,7 +243,7 @@ function kind(account: PlaidAccount, group: Group, withMask = false) {
     .join(' · ')
 }
 
-/** Puts an account on the big chart, or with the one already there, goes back to net worth. */
+/** Puts an account or a group on the big chart, or with the one already there, goes back to net worth. */
 function focus(id: string) {
   focusedId.value = focusedId.value === id ? undefined : id
   // The big chart may be scrolled out of view above the rows.
@@ -364,10 +392,13 @@ function changeIcon(change: Change) {
   return change.amount < 0 ? TrendingDown : TrendingUp
 }
 
-function changeClass(change: Change) {
+/** Green is for the better: more of what's owned, or less of what's owed. */
+function changeClass(change: Change, debt = false) {
   if (isFlat(change)) return 'flat'
-  return change.amount < 0 ? 'down' : 'up'
+  return change.amount < 0 === debt ? 'better' : 'worse'
 }
+
+const rangeName = computed(() => (range.value === 'All' ? 'all time' : range.value))
 </script>
 
 <template>
@@ -398,8 +429,7 @@ function changeClass(change: Change) {
     <div v-if="loading" class="page-loading" role="status" aria-label="Loading your investments">
       <SkeletonCard height="22rem" :lines="2" />
       <div class="account-columns">
-        <div class="accounts-section"><SkeletonRows :rows="3" /></div>
-        <div class="accounts-section"><SkeletonRows :rows="3" /></div>
+        <SkeletonRows v-for="column in 3" :key="column" :rows="3" />
       </div>
     </div>
 
@@ -447,7 +477,7 @@ function changeClass(change: Change) {
               <span v-if="shown.detail" class="figure-detail">· {{ shown.detail }}</span>
             </h2>
             <Button
-              v-if="focused"
+              v-if="focused || focusedGroup"
               label="Back to net worth"
               size="small"
               severity="secondary"
@@ -462,11 +492,11 @@ function changeClass(change: Change) {
               :is="changeIcon(shown.change)"
               :size="16"
               :stroke-width="1.75"
-              :class="changeClass(shown.change)"
+              :class="changeClass(shown.change, shown.debt)"
               aria-hidden="true"
             />
             {{ formatChange(shown.change) }}
-            <span class="change-range">{{ range === 'All' ? 'all time' : range }}</span>
+            <span class="change-range">{{ rangeName }}</span>
           </p>
         </div>
 
@@ -497,8 +527,8 @@ function changeClass(change: Change) {
           :label="shown.label"
           :color="shown.color"
           :height="shown.points.length > 1 ? '16rem' : '8rem'"
-          :added="focused ? undefined : history?.accounts_added"
-          :dropped="focused ? undefined : history?.accounts_dropped"
+          :added="focused || focusedGroup ? undefined : history?.accounts_added"
+          :dropped="focused || focusedGroup ? undefined : history?.accounts_dropped"
         />
         <p v-else class="history-note">
           Your first balances are recorded the next time your accounts sync.
@@ -513,7 +543,7 @@ function changeClass(change: Change) {
           :disabled="savingId !== undefined"
           @click="countInNetWorth(focused.id, false)"
         />
-        <template v-else>
+        <template v-else-if="!focusedGroup">
           <ul
             v-if="accountChanges.length"
             class="account-changes"
@@ -539,9 +569,45 @@ function changeClass(change: Change) {
             class="accounts-section"
             :aria-labelledby="`accounts-heading-${group.id}`"
           >
-            <h2 :id="`accounts-heading-${group.id}`" class="section-heading">
-              {{ group.heading }}
-            </h2>
+            <div
+              class="group-summary"
+              :class="{
+                'group-pickable': group.points.length,
+                'group-focused': focusedId === group.id,
+                refreshing: historyLoading,
+              }"
+              @click="group.points.length && focus(group.id)"
+            >
+              <h2 :id="`accounts-heading-${group.id}`" class="group-heading">
+                <!-- The whole summary takes the click; the name is what a keyboard reaches. -->
+                <button
+                  v-if="group.points.length"
+                  type="button"
+                  class="account-focus"
+                  :aria-pressed="focusedId === group.id"
+                  :aria-label="`${group.heading}: show on the big chart`"
+                  @click.stop="focus(group.id)"
+                >
+                  {{ group.heading }}
+                </button>
+                <template v-else>{{ group.heading }}</template>
+              </h2>
+              <template v-if="group.value != null">
+                <p class="group-value">{{ formatWholeDollars(group.value) }}</p>
+                <p v-if="group.change" class="change small">
+                  <component
+                    :is="changeIcon(group.change)"
+                    :size="14"
+                    :stroke-width="1.75"
+                    :class="changeClass(group.change, group.id === 'debts')"
+                    aria-hidden="true"
+                  />
+                  {{ formatChange(group.change) }}
+                  <span>{{ rangeName }}</span>
+                </p>
+                <BalanceSparkline class="group-trend" :points="group.points" :color="group.color" />
+              </template>
+            </div>
             <ul v-if="group.rows.length" class="account-rows">
               <li
                 v-for="row in group.rows"
@@ -584,7 +650,7 @@ function changeClass(change: Change) {
                       :is="changeIcon(row.change)"
                       :size="14"
                       :stroke-width="1.75"
-                      :class="changeClass(row.change)"
+                      :class="changeClass(row.change, row.group === 'debts')"
                       aria-hidden="true"
                     />
                     {{ phone ? formatShortChange(row.change) : formatChange(row.change) }}
@@ -795,11 +861,11 @@ function changeClass(change: Change) {
   font-size: var(--text-sm);
 }
 
-.change .up {
+.change .better {
   color: var(--app-success);
 }
 
-.change .down {
+.change .worse {
   color: var(--app-text);
 }
 
@@ -837,20 +903,74 @@ function changeClass(change: Change) {
 /* Lists sit on the page under a ruled heading, in line with the text in the card above. */
 .account-columns {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
-  gap: 1.75rem 1.25rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2.25rem 2.5rem;
   align-items: start;
   margin-top: 0.5rem;
+  padding: 0 1.25rem;
 }
 
-.accounts-section,
+.accounts-section {
+  /* Rows fit themselves to the column they're in. */
+  container-type: inline-size;
+}
+
 .left-out {
   padding: 0 1.25rem;
 }
 
-.accounts-section > .section-heading {
-  padding-bottom: 0.625rem;
+/* What the accounts below add up to. Picking it puts the total on the big chart. */
+.group-summary {
+  position: relative;
+  padding-bottom: 1rem;
   border-bottom: 1px solid var(--app-divider);
+}
+
+.group-pickable {
+  cursor: pointer;
+}
+
+/* The highlight reaches past the text, as on the rows. */
+.group-pickable::before {
+  position: absolute;
+  inset: -0.625rem -0.75rem 0.375rem;
+  z-index: -1;
+  content: '';
+  border-radius: var(--app-radius-control);
+  transition: background-color 120ms ease;
+}
+
+.group-pickable:hover::before,
+.group-pickable:active::before {
+  background: var(--app-inset);
+}
+
+.group-focused::before,
+.group-focused:hover::before {
+  background: var(--app-inset-hover);
+}
+
+.group-heading {
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+
+.group-value {
+  margin-top: 0.25rem;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.group-summary .change {
+  justify-content: flex-start;
+}
+
+.group-trend {
+  width: 100%;
+  height: 2.5rem;
+  margin-top: 0.875rem;
 }
 
 .accounts-section > .prompt {
@@ -866,7 +986,7 @@ function changeClass(change: Change) {
 /* A row puts its account on the big chart. The highlight reaches past the text. */
 .account-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 5rem 10.5rem;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.75rem;
   min-height: 3.5rem;
@@ -894,9 +1014,45 @@ function changeClass(change: Change) {
   min-width: 0;
 }
 
+/* A narrow column leaves the shape to the total above it. */
 .account-trend {
+  display: none;
   width: 100%;
   height: 1.5rem;
+}
+
+@container (min-width: 32rem) {
+  .account-row {
+    grid-template-columns: auto minmax(0, 1fr) 5rem 10.5rem;
+  }
+
+  .account-trend {
+    display: block;
+  }
+}
+
+/* Three columns don't fit beside the rail, or on phones. */
+@media (max-width: 1100px) {
+  .account-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .group-summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 1rem;
+  }
+
+  .group-summary > :not(.group-trend) {
+    grid-column: 1;
+  }
+
+  .group-trend {
+    grid-row: 1 / span 3;
+    grid-column: 2;
+    align-self: center;
+    margin-top: 0;
+  }
 }
 
 /* Beside the figure where there's room, and under the chart on a phone. */
@@ -1011,6 +1167,10 @@ function changeClass(change: Change) {
     grid-template-columns: auto minmax(0, 1fr) 3.5rem 5.25rem;
   }
 
+  .account-trend {
+    display: block;
+  }
+
   .prompt {
     min-height: 20rem;
     padding: 2rem 1.25rem;
@@ -1019,7 +1179,7 @@ function changeClass(change: Change) {
 
 @media (max-width: 640px) {
   /* Lists run the width of the page, which leaves names the room they need. */
-  .accounts-section,
+  .account-columns,
   .left-out {
     padding: 0;
   }
@@ -1027,6 +1187,26 @@ function changeClass(change: Change) {
   .account-row {
     margin: 0 -0.5rem;
     padding: 0.5rem;
+  }
+
+  /* The change stays on one line, and the trend line has what's left. */
+  .group-summary {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .group-summary .change {
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 360px) {
+  /* The smallest phones have room for the name or the line, not both. */
+  .account-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .account-trend {
+    display: none;
   }
 }
 </style>

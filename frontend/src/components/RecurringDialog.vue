@@ -3,7 +3,7 @@ import { watch } from 'vue'
 import AppDialog from './AppDialog.vue'
 import RecurringList from './RecurringList.vue'
 
-/** What's recurring in a dialog, for wide screens. Narrower ones have the Activity page. */
+/** What's recurring, over the plan's editor. Everywhere else it has a page of its own. */
 const visible = defineModel<boolean>('visible', { required: true })
 defineProps<{
   accountId?: string

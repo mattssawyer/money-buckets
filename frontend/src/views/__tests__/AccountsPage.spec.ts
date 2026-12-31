@@ -1,16 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import AccountsPage from '../AccountsPage.vue'
 import {
   createLinkToken,
   finishLinkSession,
   getAccounts,
+  getTransactions,
   updateAccountTracking,
   type LinkSessionResult,
   type AccountTracking,
   type PlaidAccount,
+  type PlaidTransaction,
 } from '../../api/PlaidService'
+import { getBalanceHistory, type BalanceHistory } from '../../api/InvestmentsService'
 
 vi.mock('../../components/UserMenu.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('../../api/PlaidService', () => ({
@@ -18,8 +22,12 @@ vi.mock('../../api/PlaidService', () => ({
   finishLinkSession: vi.fn<(linkToken: string) => Promise<LinkSessionResult>>(),
   removeItem: vi.fn<(itemId: string) => Promise<void>>(),
   getAccounts: vi.fn<() => Promise<PlaidAccount[]>>(),
+  getTransactions: vi.fn<() => Promise<PlaidTransaction[]>>(),
   updateAccountTracking:
     vi.fn<(accountId: string, tracking: AccountTracking) => Promise<PlaidAccount>>(),
+}))
+vi.mock('../../api/InvestmentsService', () => ({
+  getBalanceHistory: vi.fn<() => Promise<BalanceHistory>>(),
 }))
 enableAutoUnmount(afterEach)
 afterEach(() => {
@@ -57,14 +65,44 @@ const ira = account('IRA', {
   tracks_spending: false,
 })
 
+const history: BalanceHistory = {
+  net_worth: [],
+  accounts: [
+    {
+      account_id: 'Checking',
+      points: [
+        { date: '2026-09-23', value: 800 },
+        { date: '2026-09-24', value: 1000 },
+      ],
+    },
+  ],
+  accounts_added: [],
+  accounts_dropped: [],
+  left_out_of_net_worth: [],
+}
+
 let linkOptions: Parameters<Window['Plaid']['create']>[0]
 
-function mountPage() {
+function routerAt(path = '/accounts') {
+  const history = createMemoryHistory()
+  history.replace(path)
+  return createRouter({
+    history,
+    routes: [{ path: '/accounts', name: 'accounts', component: AccountsPage }],
+  })
+}
+
+function mountPage(router = routerAt()) {
   return mount(AccountsPage, {
     global: {
-      plugins: [[PrimeVue, { unstyled: true }]],
+      plugins: [[PrimeVue, { unstyled: true }], router],
       stubs: {
         AppSidebar: true,
+        // Chart.js needs a real canvas, so assert on the points it's handed instead.
+        BalanceChart: {
+          props: ['points', 'label'],
+          template: '<div class="chart-stub" :data-label="label">{{ points.length }} days</div>',
+        },
         RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
       },
     },
@@ -73,14 +111,21 @@ function mountPage() {
 
 function row(wrapper: VueWrapper, name: string) {
   const found = wrapper
-    .findAll('tbody tr')
-    .find((element) => element.get('.account-name').text().startsWith(name))
+    .findAll('.account-row')
+    .find((element) => element.get('.account-name').text() === name)
   if (!found) throw new Error(`Account not found: ${name}`)
   return found
 }
 
-function cell(accountRow: ReturnType<typeof row>, label: string) {
-  return accountRow.get(`td[data-label="${label}"]`)
+/** Picks an account from the list and gives its details. */
+async function details(wrapper: VueWrapper, name: string) {
+  await row(wrapper, name).trigger('click')
+  await flushPromises()
+  return wrapper.get('.details-panel')
+}
+
+function cell(panel: Awaited<ReturnType<typeof details>>, label: string) {
+  return panel.get(`[data-label="${label}"]`)
 }
 
 function button(wrapper: VueWrapper, label: string) {
@@ -92,6 +137,8 @@ function button(wrapper: VueWrapper, label: string) {
 beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(getAccounts).mockResolvedValue([checking, joint, card, ira])
+  vi.mocked(getTransactions).mockResolvedValue([])
+  vi.mocked(getBalanceHistory).mockResolvedValue(history)
   vi.mocked(createLinkToken).mockResolvedValue('link-token')
   vi.mocked(finishLinkSession).mockResolvedValue({ item_ids: ['new-item'], same_institution: [] })
   vi.stubGlobal('Plaid', {
@@ -111,59 +158,152 @@ describe('accounts page', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    expect(wrapper.findAll('caption').map((caption) => caption.text())).toEqual([
+    expect(wrapper.findAll('.group-heading h2').map((heading) => heading.text())).toEqual([
       'Bank accounts',
-      'Credit cards',
       'Investments',
+      'Cards and loans',
     ])
-    expect(cell(row(wrapper, 'Card'), 'Balance').text()).toBe('$300.25 owed')
-    expect(cell(row(wrapper, 'Joint'), 'Balance').text()).toBe('$3,000.00')
-    expect(row(wrapper, 'IRA').get('.account-kind').text()).toBe('IRA')
+    expect(wrapper.findAll('.group-total').map((total) => total.text())).toEqual([
+      '$4,000',
+      '$1,000',
+      '$300 owed',
+    ])
+    expect(row(wrapper, 'Joint').get('.account-balance').text()).toBe('$3,000.00')
+    // The kind adds nothing when it's the account's name.
+    expect(row(wrapper, 'IRA').get('.account-detail').text()).toBe('••1234')
+    expect((await details(wrapper, 'Card')).get('.details-balance').text()).toBe('$300.25 owed')
   })
 
   it('offers spending tracking only where spending can come from, and net worth everywhere', async () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    expect(cell(row(wrapper, 'Card'), 'Spending').find('input').exists()).toBe(true)
-    expect(cell(row(wrapper, 'IRA'), 'Spending').find('input').exists()).toBe(false)
-    expect(cell(row(wrapper, 'IRA'), 'Net worth').find('input').exists()).toBe(true)
+    expect(
+      cell(await details(wrapper, 'Card'), 'Spending')
+        .find('input')
+        .exists(),
+    ).toBe(true)
+    expect(
+      cell(await details(wrapper, 'IRA'), 'Spending')
+        .find('input')
+        .exists(),
+    ).toBe(false)
+    expect(
+      cell(await details(wrapper, 'IRA'), 'Net worth')
+        .find('input')
+        .exists(),
+    ).toBe(true)
   })
 
-  it('says what each account counts toward, and opens to its settings where columns don’t fit', async () => {
+  it('lists a shared account at your share, and says what an account is left out of', async () => {
     vi.mocked(getAccounts).mockResolvedValue([
-      checking,
+      { ...checking, tracks_spending: false },
       { ...joint, share_percent: 60 },
       { ...card, counts_in_net_worth: false },
-      ira,
+      { ...ira, counts_in_net_worth: false },
     ])
     const wrapper = mountPage()
     await flushPromises()
 
-    expect(wrapper.findAll('.toggle-counts').map((counts) => counts.text())).toEqual([
-      'Spending and net worth',
-      'Spending and net worth · Your\u00a060%',
-      'Spending only',
-      'Net worth',
+    expect(wrapper.findAll('.account-detail').map((detail) => detail.text())).toEqual([
+      '••1234 · Not in spending',
+      'Your\u00a060% of $3,000.00 ••9876',
+      '••1234 · Not counted',
+      'Credit card ••1234 · Not in net worth',
     ])
+    expect(row(wrapper, 'Joint').get('.account-balance').text()).toBe('$1,800.00')
+    // 1,000 and 60% of 3,000.
+    expect(wrapper.get('.group-total').text()).toBe('$2,800')
+    const panel = await details(wrapper, 'Joint')
+    expect(panel.get('.details-balance').text()).toBe('$3,000.00')
+    expect(panel.text()).toContain('Your 60% is $1,800.00')
+  })
 
-    const toggle = (name: string) => row(wrapper, name).get('.account-toggle')
-    await toggle('Joint').trigger('click')
-    expect(toggle('Joint').attributes('aria-expanded')).toBe('true')
-    expect(row(wrapper, 'Joint').classes()).toContain('account-open')
-    // Its switches say what it counts toward now, so the line says what kind it is.
-    expect(toggle('Joint').get('.toggle-counts').text()).toBe('Checking')
+  it('shows the first account beside the list, then the one you pick', async () => {
+    vi.mocked(getTransactions).mockResolvedValue([
+      {
+        transaction_id: 'coffee',
+        account_id: 'Checking',
+        name: 'Coffee',
+        merchant_name: 'Blue Bottle',
+        amount: 6.75,
+        date: '2026-09-24',
+        iso_currency_code: 'USD',
+      } as PlaidTransaction,
+    ])
+    const wrapper = mountPage()
+    await flushPromises()
 
-    await toggle('IRA').trigger('click')
-    expect(toggle('Joint').attributes('aria-expanded')).toBe('false')
-    expect(toggle('IRA').attributes('aria-expanded')).toBe('true')
+    const panel = wrapper.get('.details-panel')
+    expect(panel.attributes('aria-label')).toBe('Checking ••1234')
+    expect(row(wrapper, 'Checking').attributes('aria-pressed')).toBe('true')
+    expect(panel.get('.chart-stub').text()).toBe('2 days')
+    expect(panel.text()).toContain('+$200.00 (+25%) in 3 months')
+    expect(panel.get('.recent-list').text()).toContain('Blue Bottle')
+    expect(getTransactions).toHaveBeenLastCalledWith(3, 'Checking')
+
+    expect((await details(wrapper, 'Joint')).attributes('aria-label')).toBe('Joint ••9876')
+    expect(getTransactions).toHaveBeenLastCalledWith(3, 'Joint')
+    expect(wrapper.text()).toContain('Its history starts the next time your accounts sync.')
+  })
+
+  it('shows the account its address asks for, and keeps the address on the one picked', async () => {
+    const router = routerAt('/accounts?account=Card')
+    const wrapper = mountPage(router)
+    await flushPromises()
+    expect(wrapper.get('.details-panel').attributes('aria-label')).toBe('Card ••1234')
+
+    await details(wrapper, 'IRA')
+    expect(router.currentRoute.value.query).toEqual({ account: 'IRA' })
+
+    // All accounts, in the sidebar.
+    await router.push('/accounts')
+    await flushPromises()
+    expect(wrapper.get('.details-panel').attributes('aria-label')).toBe('Checking ••1234')
+  })
+
+  it('opens an account’s details in a sheet on phones', async () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.find('.details-panel').exists()).toBe(false)
+    await row(wrapper, 'Joint').trigger('click')
+
+    const sheet = wrapper
+      .findAllComponents({ name: 'Dialog' })
+      .find((dialog) => dialog.props('visible'))
+    expect(sheet).toBeDefined()
+    expect(document.body.textContent).toContain('What it counts toward')
+  })
+
+  it('keeps the list and its switches when the history or transactions can’t be loaded', async () => {
+    vi.mocked(getBalanceHistory).mockRejectedValue(new Error('Server unavailable'))
+    vi.mocked(getTransactions).mockRejectedValueOnce(new Error('Server unavailable'))
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const panel = wrapper.get('.details-panel')
+    expect(panel.text()).toContain('We couldn’t load this account’s history.')
+    expect(panel.text()).toContain('We couldn’t load its transactions.')
+    expect(cell(panel, 'Spending').find('input').exists()).toBe(true)
+
+    await button(wrapper, 'Try again').trigger('click')
+    await flushPromises()
+    expect(panel.text()).toContain('No transactions yet.')
   })
 
   it('stops tracking spending from an account', async () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    await cell(row(wrapper, 'Checking'), 'Spending').get('input').setValue(false)
+    await cell(await details(wrapper, 'Checking'), 'Spending')
+      .get('input')
+      .setValue(false)
     await flushPromises()
 
     expect(updateAccountTracking).toHaveBeenCalledWith('Checking', {
@@ -171,17 +311,18 @@ describe('accounts page', () => {
       counts_in_net_worth: true,
       share_percent: 100,
     })
-    expect(cell(row(wrapper, 'Checking'), 'Spending').get('input').element).toHaveProperty(
-      'checked',
-      false,
-    )
+    expect(
+      cell(await details(wrapper, 'Checking'), 'Spending').get('input').element,
+    ).toHaveProperty('checked', false)
   })
 
   it('leaves an account out of net worth', async () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    await cell(row(wrapper, 'IRA'), 'Net worth').get('input').setValue(false)
+    await cell(await details(wrapper, 'IRA'), 'Net worth')
+      .get('input')
+      .setValue(false)
     await flushPromises()
 
     expect(updateAccountTracking).toHaveBeenCalledWith('IRA', {
@@ -196,8 +337,12 @@ describe('accounts page', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    expect(cell(row(wrapper, 'Checking'), 'Shared').find('.share-field').exists()).toBe(false)
-    const jointShared = cell(row(wrapper, 'Joint'), 'Shared')
+    expect(
+      cell(await details(wrapper, 'Checking'), 'Shared')
+        .find('.share-field')
+        .exists(),
+    ).toBe(false)
+    const jointShared = cell(await details(wrapper, 'Joint'), 'Shared')
     expect(jointShared.get('.switch').element).toHaveProperty('checked', true)
     expect(jointShared.get('.share-field input').element).toHaveProperty('value', '60')
   })
@@ -206,7 +351,9 @@ describe('accounts page', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    await cell(row(wrapper, 'Joint'), 'Shared').get('.switch').setValue(true)
+    await cell(await details(wrapper, 'Joint'), 'Shared')
+      .get('.switch')
+      .setValue(true)
     await flushPromises()
 
     expect(updateAccountTracking).toHaveBeenLastCalledWith('Joint', {
@@ -214,7 +361,7 @@ describe('accounts page', () => {
       counts_in_net_worth: true,
       share_percent: 50,
     })
-    const share = cell(row(wrapper, 'Joint'), 'Shared').get('.share-field input')
+    const share = cell(await details(wrapper, 'Joint'), 'Shared').get('.share-field input')
     expect(share.element).toHaveProperty('value', '50')
 
     await share.setValue('60')
@@ -232,7 +379,9 @@ describe('accounts page', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    await cell(row(wrapper, 'Joint'), 'Shared').get('.switch').setValue(false)
+    await cell(await details(wrapper, 'Joint'), 'Shared')
+      .get('.switch')
+      .setValue(false)
     await flushPromises()
 
     expect(updateAccountTracking).toHaveBeenCalledWith('Joint', {
@@ -240,7 +389,11 @@ describe('accounts page', () => {
       counts_in_net_worth: true,
       share_percent: 100,
     })
-    expect(cell(row(wrapper, 'Joint'), 'Shared').find('.share-field').exists()).toBe(false)
+    expect(
+      cell(await details(wrapper, 'Joint'), 'Shared')
+        .find('.share-field')
+        .exists(),
+    ).toBe(false)
   })
 
   it('ignores a share outside 1 to 99 percent', async () => {
@@ -248,7 +401,7 @@ describe('accounts page', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    const share = cell(row(wrapper, 'Joint'), 'Shared').get('.share-field input')
+    const share = cell(await details(wrapper, 'Joint'), 'Shared').get('.share-field input')
     await share.setValue('100')
     await flushPromises()
 
@@ -261,10 +414,12 @@ describe('accounts page', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    await cell(row(wrapper, 'Joint'), 'Net worth').get('input').setValue(false)
+    await cell(await details(wrapper, 'Joint'), 'Net worth')
+      .get('input')
+      .setValue(false)
     await flushPromises()
 
-    expect(cell(row(wrapper, 'Joint'), 'Net worth').get('input').element).toHaveProperty(
+    expect(cell(await details(wrapper, 'Joint'), 'Net worth').get('input').element).toHaveProperty(
       'checked',
       true,
     )
@@ -280,13 +435,17 @@ describe('accounts page', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    await cell(row(wrapper, 'Joint'), 'Net worth').get('input').setValue(false)
-    await cell(row(wrapper, 'Joint'), 'Spending').get('input').setValue(false)
+    await cell(await details(wrapper, 'Joint'), 'Net worth')
+      .get('input')
+      .setValue(false)
+    await cell(await details(wrapper, 'Joint'), 'Spending')
+      .get('input')
+      .setValue(false)
     await flushPromises()
 
     // The second change waits for the first save instead of racing it.
     expect(updateAccountTracking).toHaveBeenCalledTimes(1)
-    expect(cell(row(wrapper, 'Joint'), 'Spending').get('input').element).toHaveProperty(
+    expect(cell(await details(wrapper, 'Joint'), 'Spending').get('input').element).toHaveProperty(
       'checked',
       false,
     )
@@ -301,7 +460,7 @@ describe('accounts page', () => {
       share_percent: 100,
     })
     // The first response came back before the second change was sent, and didn't undo it.
-    expect(cell(row(wrapper, 'Joint'), 'Spending').get('input').element).toHaveProperty(
+    expect(cell(await details(wrapper, 'Joint'), 'Spending').get('input').element).toHaveProperty(
       'checked',
       false,
     )
@@ -310,11 +469,11 @@ describe('accounts page', () => {
     await flushPromises()
 
     expect(updateAccountTracking).toHaveBeenCalledTimes(2)
-    expect(cell(row(wrapper, 'Joint'), 'Spending').get('input').element).toHaveProperty(
+    expect(cell(await details(wrapper, 'Joint'), 'Spending').get('input').element).toHaveProperty(
       'checked',
       false,
     )
-    expect(cell(row(wrapper, 'Joint'), 'Net worth').get('input').element).toHaveProperty(
+    expect(cell(await details(wrapper, 'Joint'), 'Net worth').get('input').element).toHaveProperty(
       'checked',
       false,
     )
@@ -328,9 +487,13 @@ describe('accounts page', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    await cell(row(wrapper, 'Joint'), 'Net worth').get('input').setValue(false)
+    await cell(await details(wrapper, 'Joint'), 'Net worth')
+      .get('input')
+      .setValue(false)
     await flushPromises()
-    await cell(row(wrapper, 'Checking'), 'Net worth').get('input').setValue(false)
+    await cell(await details(wrapper, 'Checking'), 'Net worth')
+      .get('input')
+      .setValue(false)
     await flushPromises()
 
     expect(wrapper.text()).toContain('We couldn’t save the change to Joint ••9876. Try again.')
@@ -428,6 +591,6 @@ describe('accounts page', () => {
     await retry.trigger('click')
     await flushPromises()
 
-    expect(wrapper.findAll('tbody tr')).toHaveLength(4)
+    expect(wrapper.findAll('.account-row')).toHaveLength(4)
   })
 })

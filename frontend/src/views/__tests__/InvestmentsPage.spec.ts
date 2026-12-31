@@ -239,19 +239,64 @@ describe('investments page', () => {
     await flushPromises()
 
     expect(wrapper.findAll('.accounts-section h2').map((heading) => heading.text())).toEqual([
-      'Investment accounts',
-      'Bank accounts',
-      'Credit cards and loans',
+      'Invested',
+      'Cash',
+      'Owed',
+    ])
+    // Each adds up its accounts: 5,000 and half of 3,000.
+    expect(wrapper.findAll('.group-value').map((value) => value.text())).toEqual([
+      '$41,000',
+      '$6,500',
+      '$400',
     ])
     expect(wrapper.get('[aria-label="Checking ••8889"]').text()).toContain('$5,000.00')
-    // A shared account counts at your share, and a debt below zero.
+    // A shared account counts at your share, and a debt is what's owed.
     const shared = wrapper.get('[aria-label="Joint ••1111"]')
     expect(shared.text()).toContain('Checking · Your\u00a050%')
     expect(shared.text()).toContain('$1,500.00')
     expect(wrapper.get('[aria-label="Visa ••2222"]').text()).toContain('Credit card')
-    expect(wrapper.get('[aria-label="Visa ••2222"]').text()).toContain('-$400.00')
+    expect(wrapper.get('[aria-label="Visa ••2222"]').text()).toMatch(/(?<!-)\$400\.00/)
     expect(wrapper.find('[aria-label="Old savings ••3333"]').exists()).toBe(false)
     expect(wrapper.get('.left-out').text()).toContain('Old savings ••3333 · Checking')
+  })
+
+  it('puts a group on the big chart, and calls owing more worse', async () => {
+    const card: PlaidAccount = {
+      ...ira,
+      account_id: 'card',
+      mask: '2222',
+      name: 'Visa',
+      subtype: 'credit card',
+      type: 'credit',
+    }
+    vi.mocked(getAccounts).mockResolvedValue([ira, card])
+    vi.mocked(getBalanceHistory).mockResolvedValue({
+      ...history,
+      accounts: [
+        ...history.accounts,
+        {
+          account_id: 'card',
+          points: [
+            { date: '2026-09-23', value: 400 },
+            { date: '2026-09-24', value: 500 },
+          ],
+        },
+      ],
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.get('[aria-label="Owed: show on the big chart"]').trigger('click')
+
+    expect(wrapper.get('.hero-figure').text()).toBe('$500.00')
+    expect(wrapper.get('.chart-stub').attributes('data-label')).toBe('Owed')
+    expect(wrapper.get('.net-worth .change').text()).toContain('+$100.00 (+25%)')
+    expect(wrapper.find('.net-worth .change .worse').exists()).toBe(true)
+    // The group isn't one account, so there's nothing to leave out.
+    expect(wrapper.text()).not.toContain('Leave out of net worth')
+
+    await button(wrapper, 'Back to net worth').trigger('click')
+    expect(wrapper.get('.hero-figure').text()).toBe('$45,000.00')
   })
 
   it('leaves the account on the big chart out of net worth, and adds it back', async () => {
