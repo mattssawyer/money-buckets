@@ -2,16 +2,16 @@
 buildscript {
 	dependencies {
 		constraints {
-			classpath 'org.apache.commons:commons-lang3:3.21.0'
-			classpath 'tools.jackson.core:jackson-core:3.2.4'
-			classpath 'tools.jackson.core:jackson-databind:3.2.4'
+			classpath 'org.apache.commons:commons-lang3:3.22.0'
+			classpath 'tools.jackson.core:jackson-core:3.3.1'
+			classpath 'tools.jackson.core:jackson-databind:3.3.1'
 		}
 	}
 }
 
 plugins {
 	id 'java'
-	id 'org.springframework.boot' version '4.1.2'
+	id 'org.springframework.boot' version '4.2.1'
 	id 'io.spring.dependency-management' version '1.1.7'
 }
 
@@ -57,7 +57,7 @@ dependencies {
 
 	// plaid-java 29 pulls in old, vulnerable versions of these.
 	constraints {
-		implementation 'com.squareup.okio:okio:3.18.2'
+		implementation 'com.squareup.okio:okio:3.19.0'
 		implementation 'org.json:json:20260814'
 	}
 }
