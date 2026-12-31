@@ -47,8 +47,8 @@ const SOURCE_GAP = 2
  * The bands fan apart as they reach their buckets, far enough that each label's two lines fit
  * beside even a thin band, with the widest break before what's left.
  */
-const TARGET_GAP = 22
-const REST_GAP = 28
+const TARGET_GAP = 28
+const REST_GAP = 32
 
 const flow = FLOW - SOURCE_GAP * (BRANCHES.length - 1)
 const targetHeight = flow + TARGET_GAP * (BRANCHES.length - 2) + REST_GAP

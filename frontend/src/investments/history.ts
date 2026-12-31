@@ -64,11 +64,20 @@ export function latestValue(points: BalancePoint[]): number | null {
 export function formatChange(change: Change): string {
   const amount = formatSignedMoney(change.amount)
   if (change.percent == null) return amount
-  const percent = new Intl.NumberFormat('en-US', {
+  return `${amount} (${formatPercent(change.percent)})`
+}
+
+/** The change in as few characters as fit a phone's list, such as "+5.3%". */
+export function formatShortChange(change: Change): string {
+  return change.percent == null ? formatSignedMoney(change.amount) : formatPercent(change.percent)
+}
+
+function formatPercent(percent: number): string {
+  const formatted = new Intl.NumberFormat('en-US', {
     maximumFractionDigits: 1,
     signDisplay: 'exceptZero',
-  }).format(change.percent)
-  return `${amount} (${percent}%)`
+  }).format(percent)
+  return `${formatted}%`
 }
 
 /** A day as "Sep 7", or "Sep 7, 2025" when the year matters. */

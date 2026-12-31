@@ -12,17 +12,15 @@ import { RouterLink } from 'vue-router'
 import {
   CalendarClock,
   ChevronDown,
-  Coffee,
-  CreditCard,
   House,
   Landmark,
-  PiggyBank,
   ReceiptText,
   Settings,
-  Sprout,
   TrendingUp,
   Wallet,
 } from '@lucide/vue'
+import AccountTile from './AccountTile.vue'
+import { BUCKET_ICONS } from './bucketIcons'
 import { refreshSidebar, useSidebar, type SidebarBucket } from '../sidebar'
 
 /** The full sidebar on wide screens: every page, and the user's buckets and accounts. */
@@ -45,11 +43,11 @@ const recurringVisible = ref(false)
 const transactionsOpened = ref(false)
 const recurringOpened = ref(false)
 
-const BUCKET_ICONS: Record<SidebarBucket, Component> = {
-  FIXED_COSTS: House,
-  GUILT_FREE: Coffee,
-  SAVINGS: PiggyBank,
-  INVESTMENTS: Sprout,
+const MENU_ICONS: Record<SidebarBucket, Component> = {
+  FIXED_COSTS: BUCKET_ICONS.fixedCosts,
+  GUILT_FREE: BUCKET_ICONS.guiltFree,
+  SAVINGS: BUCKET_ICONS.savings,
+  INVESTMENTS: BUCKET_ICONS.investments,
 }
 
 function openTransactions() {
@@ -121,7 +119,7 @@ function onChanged() {
           <!-- These all lead to the plan, so only its own link is marked as the current page. -->
           <RouterLink to="/spending-plan" class="menu-row" aria-current-value="false">
             <span class="tile" :style="{ '--tile': bucket.color }" aria-hidden="true">
-              <component :is="BUCKET_ICONS[bucket.id]" />
+              <component :is="MENU_ICONS[bucket.id]" />
             </span>
             <span class="menu-name">{{ bucket.name }}</span>
             <span class="menu-value">{{ bucket.left }}</span>
@@ -147,11 +145,7 @@ function onChanged() {
         class="menu-row"
         aria-current-value="false"
       >
-        <span class="tile" aria-hidden="true">
-          <CreditCard v-if="account.type === 'credit'" />
-          <PiggyBank v-else-if="account.savings" />
-          <Landmark v-else />
-        </span>
+        <AccountTile :type="account.type" :subtype="account.subtype" />
         <span class="menu-name" :title="account.name">{{ account.name }}</span>
         <span class="menu-value">{{ account.amount }}</span>
       </RouterLink>

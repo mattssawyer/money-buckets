@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Pencil, RotateCcw } from '@lucide/vue'
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import Button from 'primevue/button'
 import { formatPlanAmount } from '../spendingPlan/money'
 import {
@@ -12,12 +13,12 @@ import {
   type PlanLineDraft,
   type Target,
 } from '../spendingPlan/plan'
+import { BUCKET_ICONS } from './bucketIcons'
 import type { SavedPlan } from '../spendingPlan/savedPlan'
 
 const props = defineProps<{ plan: SavedPlan }>()
 
 const emit = defineEmits<{
-  edit: []
   /** Edit the plan, starting at the buffer's percent. */
   editBuffer: []
   startOver: []
@@ -77,20 +78,6 @@ function plannedLines(lines: PlanLineDraft[]) {
 
 <template>
   <div class="plan-overview">
-    <div class="overview-actions">
-      <p class="saved-on">Saved {{ savedOn }}</p>
-      <Button label="Start over" severity="secondary" text @click="emit('startOver')">
-        <template #icon>
-          <RotateCcw :size="16" :stroke-width="1.75" aria-hidden="true" />
-        </template>
-      </Button>
-      <Button label="Edit plan" severity="secondary" aria-haspopup="dialog" @click="emit('edit')">
-        <template #icon>
-          <Pencil :size="16" :stroke-width="1.75" aria-hidden="true" />
-        </template>
-      </Button>
-    </div>
-
     <section class="panel summary-panel" aria-labelledby="plan-income-heading">
       <div class="income">
         <h2 id="plan-income-heading">Monthly income</h2>
@@ -146,12 +133,14 @@ function plannedLines(lines: PlanLineDraft[]) {
       <section
         v-for="bucket in BUCKET_IDS"
         :key="bucket"
-        class="panel bucket-card"
+        class="bucket-card"
         :aria-labelledby="`overview-${bucket}-heading`"
       >
         <header class="bucket-header">
           <h2 :id="`overview-${bucket}-heading`" class="bucket-title">
-            <span class="swatch" :style="{ background: PLAN_COLORS[bucket] }" aria-hidden="true" />
+            <span class="tile" :style="{ '--tile': PLAN_COLORS[bucket] }" aria-hidden="true">
+              <component :is="BUCKET_ICONS[bucket]" />
+            </span>
             {{ PLAN_TITLES[bucket] }}
           </h2>
           <span class="bucket-total">{{
@@ -198,6 +187,18 @@ function plannedLines(lines: PlanLineDraft[]) {
         <p v-else class="bucket-empty">Nothing planned yet.</p>
       </section>
     </div>
+
+    <footer class="overview-footer">
+      <p class="saved-on">
+        Saved {{ savedOn }} ·
+        <RouterLink to="/accounts" class="accounts-link hit-area">Tracked accounts</RouterLink>
+      </p>
+      <Button label="Start over" severity="secondary" size="small" text @click="emit('startOver')">
+        <template #icon>
+          <RotateCcw :size="14" :stroke-width="1.75" aria-hidden="true" />
+        </template>
+      </Button>
+    </footer>
   </div>
 </template>
 
@@ -207,17 +208,30 @@ function plannedLines(lines: PlanLineDraft[]) {
   gap: 1.25rem;
 }
 
-.overview-actions {
+.overview-footer {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0 1.25rem;
+}
+
+.overview-footer .p-button {
+  flex: none;
+  margin-right: -0.5rem;
 }
 
 .saved-on {
-  margin: 0 auto 0 0;
   color: var(--app-text-secondary);
   font-size: var(--text-sm);
+}
+
+.accounts-link {
+  color: inherit;
+}
+
+.accounts-link:hover {
+  color: var(--app-text);
 }
 
 .summary-panel {
@@ -284,9 +298,9 @@ h2 {
 }
 
 .swatch {
-  width: 0.625rem;
-  height: 0.625rem;
-  border-radius: 2px;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
 }
 
 .legend-title {
@@ -328,23 +342,25 @@ h2 {
 .bucket-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-  gap: 1.25rem;
+  gap: 2rem 1.25rem;
   align-items: start;
+  margin-top: 0.75rem;
 }
 
 .bucket-card {
   display: grid;
   align-content: start;
   gap: 0.75rem;
-  padding: 1.125rem 1.25rem 1.25rem;
+  /* On the page rather than in a card, with its text in line with the card's above. */
+  padding: 0 1.25rem;
 }
 
 .bucket-header {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding-bottom: 0.75rem;
+  padding-bottom: 0.625rem;
   border-bottom: 1px solid var(--app-divider);
 }
 

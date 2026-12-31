@@ -102,7 +102,7 @@ export function useSidebar(load = true) {
           id: account.account_id,
           name: account.name,
           type: account.type,
-          savings: account.subtype === 'savings',
+          subtype: account.subtype,
           amount: money(amount),
         }
       }),

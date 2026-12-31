@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ArrowRight, CloudOff, Wallet } from '@lucide/vue'
+import { ArrowRight, CloudOff, Pencil, Wallet } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import Button from 'primevue/button'
 import AppSidebar from '../components/AppSidebar.vue'
 import SkeletonCard from '../components/SkeletonCard.vue'
+import SkeletonRows from '../components/SkeletonRows.vue'
 import UserMenu from '../components/UserMenu.vue'
 import SpendingPlanOverview from '../components/SpendingPlanOverview.vue'
 import SpendingPlanDialog from '../components/SpendingPlanDialog.vue'
@@ -62,14 +63,34 @@ function onSaved(plan: SavedPlan) {
       <header class="page-heading">
         <h1 id="spending-plan-heading">Spending Plan</h1>
         <div class="page-actions">
-          <RouterLink to="/accounts" class="accounts-link hit-area">Tracked accounts</RouterLink>
+          <Button
+            v-if="savedPlan && !loadError"
+            label="Edit plan"
+            aria-label="Edit plan"
+            severity="secondary"
+            aria-haspopup="dialog"
+            class="edit-button"
+            @click="openDialog('edit')"
+          >
+            <template #icon>
+              <Pencil :size="16" :stroke-width="1.75" aria-hidden="true" />
+            </template>
+          </Button>
+          <RouterLink v-else-if="!loading" to="/accounts" class="accounts-link hit-area"
+            >Tracked accounts</RouterLink
+          >
           <UserMenu />
         </div>
       </header>
 
-      <div v-if="loading" class="plan-loading" aria-label="Loading your spending plan">
+      <div
+        v-if="loading"
+        class="plan-loading"
+        role="status"
+        aria-label="Loading your spending plan"
+      >
         <SkeletonCard height="12rem" />
-        <SkeletonCard height="16rem" :lines="5" />
+        <SkeletonRows class="lines-loading" :rows="5" />
       </div>
 
       <section v-else-if="loadError" class="panel plan-prompt" aria-labelledby="plan-error-heading">
@@ -86,7 +107,6 @@ function onSaved(plan: SavedPlan) {
       <SpendingPlanOverview
         v-else-if="savedPlan"
         :plan="savedPlan"
-        @edit="openDialog('edit')"
         @edit-buffer="openDialog('edit', true)"
         @start-over="openDialog('setup')"
       />
@@ -156,7 +176,7 @@ function onSaved(plan: SavedPlan) {
 .page-actions {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: 0.75rem;
 }
 
 .accounts-link {
@@ -172,6 +192,10 @@ function onSaved(plan: SavedPlan) {
 .plan-loading {
   display: grid;
   gap: 1.25rem;
+}
+
+.lines-loading {
+  padding: 0 1.25rem;
 }
 
 .plan-prompt {
@@ -218,7 +242,23 @@ h2 {
 }
 
 @media (max-width: 640px) {
+  /* Editing shrinks to an icon beside the avatar, as adding an account does on Home. */
+  .page-actions {
+    gap: 0.5rem;
+  }
+
+  .edit-button {
+    width: 2.5rem;
+    height: 2.5rem;
+    padding: 0;
+  }
+
+  .edit-button :deep(.p-button-label) {
+    display: none;
+  }
+
   .plan-prompt {
+    flex: none;
     min-height: 20rem;
     padding: 2rem 1.25rem;
   }

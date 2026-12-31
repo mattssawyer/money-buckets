@@ -162,6 +162,7 @@ function formatDate(date: string) {
     modal
     dismissable-mask
     :draggable="false"
+    class="bottom-sheet"
     aria-labelledby="transaction-editor-title"
     :style="{ width: 'min(26rem, calc(100vw - 2rem))' }"
   >
@@ -205,6 +206,7 @@ function formatDate(date: string) {
         <div class="actions">
           <Button
             label="Save"
+            class="save-button"
             size="small"
             :loading="saving"
             :disabled="saving || (!changed && !corrected)"
@@ -430,6 +432,13 @@ function formatDate(date: string) {
 
   .counting-option input {
     margin: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .save-button {
+    flex: 1;
+    min-height: var(--app-touch-target);
   }
 }
 </style>

@@ -153,8 +153,7 @@ function formatDay(date: string) {
       class="transactions-table"
       :class="{ 'transactions-compact': compact }"
       :show-headers="!compact"
-      :row-group-mode="compact ? 'subheader' : undefined"
-      group-rows-by="date"
+      :always-show-paginator="total > PAGE_SIZE"
       :paginator-template="compact ? 'PrevPageLink CurrentPageReport NextPageLink' : undefined"
       current-page-report-template="Page {currentPage} of {totalPages}"
       aria-label="All transactions"
@@ -164,10 +163,6 @@ function formatDay(date: string) {
         <p class="table-empty">
           No transactions yet. They’ll appear here once your bank sends them.
         </p>
-      </template>
-
-      <template v-if="compact" #groupheader="{ data }: { data: PlaidTransaction }">
-        <span class="day">{{ formatDay(data.date) }}</span>
       </template>
 
       <Column v-if="compact" class="compact-column">
@@ -195,8 +190,11 @@ function formatDay(date: string) {
                 </span>
               </span>
             </span>
-            <span class="amount" :class="{ 'amount-inflow': data.amount < 0 }">
-              {{ formatTransactionAmount(data) }}
+            <span class="compact-figures">
+              <span class="amount" :class="{ 'amount-inflow': data.amount < 0 }">
+                {{ formatTransactionAmount(data) }}
+              </span>
+              <span class="compact-date">{{ formatDay(data.date) }}</span>
             </span>
           </button>
         </template>
@@ -414,27 +412,10 @@ function formatDay(date: string) {
   color: var(--app-success);
 }
 
-/* The phone list: each day under its own heading, each transaction one tappable row. */
-.transactions-compact :deep(.p-datatable-row-group-header td) {
-  padding: 1rem 0 0.375rem;
-  background: var(--app-surface);
-  border: 0;
-}
-
-.day {
-  color: var(--app-text-secondary);
-  font-size: var(--text-xs);
-  font-weight: 550;
-  letter-spacing: 0.01em;
-}
-
+/* The phone list: each transaction one tappable row, with its day under the amount. */
 .transactions-compact :deep(td.compact-column) {
   padding: 0;
-}
-
-/* The last row of a day already sits above the next day's heading, so it needs no rule. */
-.transactions-compact :deep(tr:has(+ .p-datatable-row-group-header) td) {
-  border-bottom: 0;
+  border: 0;
 }
 
 .compact-row {
@@ -469,6 +450,18 @@ function formatDay(date: string) {
   flex: 1;
   gap: 0.125rem;
   min-width: 0;
+}
+
+.compact-figures {
+  display: grid;
+  flex: none;
+  gap: 0.125rem;
+  text-align: right;
+}
+
+.compact-date {
+  color: var(--app-text-secondary);
+  font-size: var(--text-xs);
 }
 
 .compact-name {

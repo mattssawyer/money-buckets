@@ -4,7 +4,7 @@ import { onMounted, onUnmounted, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import AppSidebar from '../components/AppSidebar.vue'
-import SkeletonCard from '../components/SkeletonCard.vue'
+import SkeletonRows from '../components/SkeletonRows.vue'
 import UserMenu from '../components/UserMenu.vue'
 import InfoTip from '../components/InfoTip.vue'
 import AccountSettings from '../components/AccountSettings.vue'
@@ -112,9 +112,9 @@ function onOlderRemoved(itemIds: string[]) {
         />
         <Message v-if="linkError" severity="error">{{ linkError }}</Message>
 
-        <div v-if="loading" class="page-loading" aria-label="Loading your accounts">
-          <SkeletonCard height="14rem" :lines="4" />
-          <SkeletonCard height="8rem" :lines="2" />
+        <div v-if="loading" class="page-loading" role="status" aria-label="Loading your accounts">
+          <SkeletonRows :rows="4" />
+          <SkeletonRows :rows="2" />
         </div>
 
         <section v-else-if="loadError" class="panel prompt" aria-labelledby="load-error-heading">
@@ -176,12 +176,12 @@ function onOlderRemoved(itemIds: string[]) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.75rem;
   /* As tall on every page, so the title doesn't move between them. */
   min-height: var(--app-control-height);
 }
 
-/* Capped so each account's balance and switches stay close to its name; the header spans the page. */
+/* Capped so each account's balance and switches stay close to its name. */
 .accounts-content {
   display: grid;
   gap: 1.25rem;
@@ -195,8 +195,6 @@ function onOlderRemoved(itemIds: string[]) {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  /* As wide as the cards, so the button lines up with their right edge. */
-  max-width: 64rem;
 }
 
 .page-title {
@@ -207,7 +205,8 @@ function onOlderRemoved(itemIds: string[]) {
 
 .page-loading {
   display: grid;
-  gap: 1.25rem;
+  gap: 2rem;
+  padding: 0 1.25rem;
 }
 
 .prompt {

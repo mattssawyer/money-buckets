@@ -105,6 +105,7 @@ async function run(change: () => Promise<void>) {
     modal
     dismissable-mask
     :draggable="false"
+    class="bottom-sheet"
     aria-labelledby="recurring-editor-title"
     :style="{ width: 'min(26rem, calc(100vw - 2rem))' }"
   >
@@ -210,6 +211,7 @@ async function run(change: () => Promise<void>) {
           <div class="actions">
             <Button
               label="Save"
+              class="save-button"
               size="small"
               :loading="saving"
               :disabled="saving || frequency === stream.frequency"
@@ -327,5 +329,12 @@ async function run(change: () => Promise<void>) {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+}
+
+@media (max-width: 640px) {
+  .save-button {
+    flex: 1;
+    min-height: var(--app-touch-target);
+  }
 }
 </style>

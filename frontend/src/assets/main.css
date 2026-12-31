@@ -280,6 +280,25 @@ h1 {
   }
 }
 
+/* Small editors (class="bottom-sheet") come up from the bottom of a phone, within reach of a thumb. */
+@media (max-width: 640px) {
+  .p-dialog-mask:has(> .p-dialog.bottom-sheet) {
+    align-items: flex-end !important;
+  }
+
+  .p-dialog.bottom-sheet {
+    width: 100vw !important;
+    max-height: 88dvh;
+    margin: 0;
+    border: 0;
+    border-radius: var(--app-radius-container) var(--app-radius-container) 0 0;
+  }
+
+  .p-dialog.bottom-sheet .p-dialog-content {
+    padding-bottom: calc(env(safe-area-inset-bottom) + 1.25rem);
+  }
+}
+
 /* The close button has no edge of its own, so its X lines up with the content's right edge. */
 .p-dialog .p-dialog-header-actions {
   margin-right: -0.75rem;

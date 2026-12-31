@@ -6,7 +6,7 @@ import type { AccountChange, BalancePoint } from '../api/InvestmentsService'
 import { formatDay } from '../investments/history'
 import { formatCompactMoney, formatMoney } from '../money'
 import { gray } from '../palette'
-import { useMediaQuery } from '../useMediaQuery'
+import { PHONE_QUERY, useMediaQuery } from '../useMediaQuery'
 
 const props = defineProps<{
   points: BalancePoint[]
@@ -29,6 +29,7 @@ const CROSSHAIR = [1, 3, 5].map((at) => parseInt(gray[400].slice(at, at + 2), 16
 const FONT = 'Hanken Grotesk Variable'
 // How long the tooltip, crosshair and hovered point take to move to another day.
 const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+const phone = useMediaQuery(PHONE_QUERY)
 const hoverMs = computed(() => (prefersReducedMotion.value ? 0 : 140))
 
 /**
@@ -94,9 +95,10 @@ const chartOptions = computed<ChartOptions<'line'>>(() => ({
       border: { display: false },
       ticks: {
         color: TICK,
+        font: { family: FONT },
         maxRotation: 0,
         autoSkip: true,
-        maxTicksLimit: 6,
+        maxTicksLimit: phone.value ? 4 : 6,
         callback(_value, index) {
           const date = series.value[index]?.date
           return date ? formatDay(date, spansYears.value) : ''
@@ -108,6 +110,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() => ({
       border: { display: false },
       ticks: {
         color: TICK,
+        font: { family: FONT },
         maxTicksLimit: 5,
         ...(props.yTicks ? { count: props.yTicks } : {}),
         callback: (value) => formatCompactMoney(Number(value)),
