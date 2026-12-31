@@ -19,19 +19,19 @@
           "oklch(95% 0.089 256)"
         ]
       },
-      "investments-orange": {
+      "investments-violet": {
         "role": "secondary",
-        "displayName": "Investments Orange",
-        "canonical": "#eb6834",
+        "displayName": "Investments Violet",
+        "canonical": "#9b66f8",
         "tonalRamp": [
-          "oklch(15% 0.066 41)",
-          "oklch(26% 0.090 41)",
-          "oklch(38% 0.114 41)",
-          "oklch(49% 0.138 41)",
-          "oklch(61% 0.162 41)",
-          "oklch(72% 0.164 41)",
-          "oklch(84% 0.140 41)",
-          "oklch(95% 0.116 41)"
+          "oklch(15% 0.066 298)",
+          "oklch(26% 0.090 298)",
+          "oklch(38% 0.114 298)",
+          "oklch(49% 0.138 298)",
+          "oklch(61% 0.162 298)",
+          "oklch(72% 0.164 298)",
+          "oklch(84% 0.140 298)",
+          "oklch(95% 0.116 298)"
         ]
       },
       "savings-green": {
@@ -49,19 +49,19 @@
           "oklch(95% 0.093 162)"
         ]
       },
-      "guilt-free-gold": {
+      "guilt-free-orange": {
         "role": "secondary",
-        "displayName": "Guilt-free Gold",
-        "canonical": "#eda100",
+        "displayName": "Guilt-free Orange",
+        "canonical": "#ff9226",
         "tonalRamp": [
-          "oklch(15% 0.042 75)",
-          "oklch(26% 0.064 75)",
-          "oklch(38% 0.087 75)",
-          "oklch(49% 0.109 75)",
-          "oklch(61% 0.131 75)",
-          "oklch(72% 0.153 75)",
-          "oklch(84% 0.147 75)",
-          "oklch(95% 0.125 75)"
+          "oklch(15% 0.042 57)",
+          "oklch(26% 0.064 57)",
+          "oklch(38% 0.087 57)",
+          "oklch(49% 0.109 57)",
+          "oklch(61% 0.131 57)",
+          "oklch(72% 0.153 57)",
+          "oklch(84% 0.147 57)",
+          "oklch(95% 0.125 57)"
         ]
       },
       "ink": {
@@ -434,7 +434,7 @@
       "kind": "custom",
       "description": "Gold fill on an inset pill track; turns Over Target red when over.",
       "html": "<section class=\"ds-gf\"><div class=\"ds-gf-head\"><span class=\"ds-gf-title\">Guilt-free spending</span><span class=\"ds-gf-sum\">$312 left</span></div><div class=\"ds-gf-track\"><div class=\"ds-gf-fill\" style=\"width:62%\"></div></div></section>",
-      "css": ".ds-gf { font-family: var(--app-font, 'Geist Variable', system-ui, sans-serif); display:grid; gap:0.5rem; width:20rem; padding-top:1rem; border-top:1px solid rgb(11 11 11 / 8%); } .ds-gf-head { display:flex; align-items:baseline; justify-content:space-between; gap:1rem; } .ds-gf-title { font-size:0.8125rem; font-weight:500; color:#737373; } .ds-gf-sum { font-size:0.875rem; font-weight:600; font-variant-numeric:tabular-nums; color:#171717; } .ds-gf-track { height:0.375rem; overflow:hidden; background:#f0f0f0; border-radius:999px; } .ds-gf-fill { height:100%; background:#eda100; border-radius:inherit; }"
+      "css": ".ds-gf { font-family: var(--app-font, 'Geist Variable', system-ui, sans-serif); display:grid; gap:0.5rem; width:20rem; padding-top:1rem; border-top:1px solid rgb(11 11 11 / 8%); } .ds-gf-head { display:flex; align-items:baseline; justify-content:space-between; gap:1rem; } .ds-gf-title { font-size:0.8125rem; font-weight:500; color:#737373; } .ds-gf-sum { font-size:0.875rem; font-weight:600; font-variant-numeric:tabular-nums; color:#171717; } .ds-gf-track { height:0.375rem; overflow:hidden; background:#f0f0f0; border-radius:999px; } .ds-gf-fill { height:100%; background:#ff9226; border-radius:inherit; }"
     }
   ],
   "narrative": {
@@ -455,7 +455,7 @@
       },
       {
         "name": "The Bucket Color Rule",
-        "body": "The four bucket colors mean their buckets and nothing else. Never use Fixed-costs Blue as a link color, Savings Green as a generic success, or Guilt-free Gold as a warning. Each bucket keeps its color on every chart, legend, tag and bar.",
+        "body": "The four bucket colors mean their buckets and nothing else. Never use Fixed-costs Blue as a link color, Savings Green as a generic success, or Guilt-free Orange as a warning. Each bucket keeps its color on every chart, legend, tag and bar.",
         "section": "colors"
       },
       {

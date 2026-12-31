@@ -3,9 +3,9 @@ name: Money Buckets
 description: A Conscious Spending Plan that keeps itself up to date, drawn in black ink on white paper.
 colors:
   fixed-costs-blue: "#2a78d6"
-  investments-orange: "#eb6834"
+  investments-violet: "#9b66f8"
   savings-green: "#1baf7a"
-  guilt-free-gold: "#eda100"
+  guilt-free-orange: "#ff9226"
   ink: "#171717"
   ink-secondary: "#666666"
   ink-subdued: "#9e9e9e"
@@ -151,11 +151,11 @@ A white ledger with four bucket inks. Neutrals do almost all the work, and color
 - **Ink** (`ink`): the primary color. Body text, headings, primary buttons, the on state of switches, the active nav marker, focus outlines and the tooltip background. The app has no brand hue. Near-black is the accent.
 
 ### Secondary
-The four bucket colors work as a single categorical set. They come from a validated data-visualization palette. Spending views (Home, transaction lists) order buckets fixed costs, guilt-free, savings, investments, the server's order, and so does the Spending Plan page. The plan's editor asks for them as fixed costs, investments, savings, then guilt-free, which is what's left.
+The four bucket colors work as a single categorical set. The blue and violet are the closest pair for people with red-green color blindness, so a bucket's name is always beside its color. Spending views (Home, transaction lists) order buckets fixed costs, guilt-free, savings, investments, the server's order, and so does the Spending Plan page. The plan's editor asks for them as fixed costs, investments, savings, then guilt-free, which is what's left.
 - **Fixed-costs Blue** (`fixed-costs-blue`): fixed costs everywhere they're charted or tagged, and nothing else. On the Investments page bank accounts are drawn in ink and loans in gray, so blue keeps its one meaning.
-- **Investments Orange** (`investments-orange`): the investments bucket, and investment accounts on the Investments page.
+- **Investments Violet** (`investments-violet`): the investments bucket, and investment accounts on the Investments page.
 - **Savings Green** (`savings-green`): the savings bucket.
-- **Guilt-free Gold** (`guilt-free-gold`): guilt-free spending, including its bar on Home and on the Spending Plan page.
+- **Guilt-free Orange** (`guilt-free-orange`): guilt-free spending, including its bar on Home and on the Spending Plan page.
 
 ### Tertiary
 Status colors, used only when they mean something:
@@ -178,7 +178,7 @@ Status colors, used only when they mean something:
 ### Named Rules
 **The Ink Is the Accent Rule.** Primary actions, selection and focus are near-black. Don't add a brand hue to make buttons, links or active states "pop".
 
-**The Bucket Color Rule.** The four bucket colors mean their buckets and nothing else. Never use Fixed-costs Blue as a link color, Savings Green as a generic success, or Guilt-free Gold as a warning. Each bucket keeps its color on every chart, legend, tag and bar. A bucket’s tile in the sidebar is its color; every other tile is black. Payee icons are the merchant’s logo or gray; the dot beside the bucket's name carries the color.
+**The Bucket Color Rule.** The four bucket colors mean their buckets and nothing else. Never use Fixed-costs Blue as a link color, Savings Green as a generic success, or Guilt-free Orange as a warning. Each bucket keeps its color on every chart, legend, tag and bar. A bucket’s tile in the sidebar is its color; every other tile is black. Payee icons are the merchant’s logo or gray; the dot beside the bucket's name carries the color.
 
 **The Plain Over Rule.** Going over a plan target is said in words, in Ink, never in red. Danger is for errors and destructive actions only.
 
@@ -267,7 +267,7 @@ Quiet and precise: every control is a neutral shape with one clear state change.
 - **Transactions and Recurring:** a page each (`/transactions`, `/recurring`), with the account to list. Home's View all goes there. Below 1200px they share one entry, Activity, and are tabs on it; it reopens on the last one used. On phones, transactions keep loading as you scroll.
 
 ### Tile
-A 1.5rem rounded square with a white icon, lit from above: a slight gradient, a bright top edge and a shadow in its own color (`.tile` in `main.css`). Black for accounts and card titles, and a bucket's color for that bucket. It marks things you have, so pages and actions keep plain line icons, and payees keep round ones.
+A 1.5rem rounded square with a white icon, lit from above: a slight gradient from a lighter tint down to the color itself (never toward black, which muddies warm colors), a bright top edge and a shadow in its own color (`.tile` in `main.css`). Black for accounts and card titles, and a bucket's color for that bucket. It marks things you have, so pages and actions keep plain line icons, and payees keep round ones.
 
 ### Switch
 A native checkbox drawn as a 2.25rem by 1.25rem pill. It's an inset gray when off and Ink when on, with a white knob that slides over 150ms. Because it stays a real checkbox, keyboard and screen readers work without extra code.
@@ -302,7 +302,7 @@ Days before the history starts are a faint baseline. An account added later coun
 The next four payments and paychecks, soonest first. Each row leads with its date, then the payee icon, the name and how often, and a small tag for how soon: amber within three days, green for pay, gray otherwise. Guesses to confirm sit under a divider below.
 
 ### Bucket Ring and Plain Bar
-Spending on Home is a ring of rounded arcs. Its centre shows the period's total money out ("out this month"). Pointing at an arc or its row fades the other buckets and puts that bucket's amount in the centre. Bucket rows beside the ring (below it on phones) have a 0.5rem dot in the bucket's color, start collapsed, and open to categories and transactions; with a mouse their chevron appears on hover. What's left of guilt-free spending is at the card's foot as a 1.5rem "$X left" (or "over") beside "$Y of $Z spent", over a plain bar (`PlanBar.vue`) in Guilt-free Gold. Past the plan the bar covers everything spent: the bucket's color for what was planned, Ink for the rest. A caption says when the number may still change. When it can't show, the same slot says why.
+Spending on Home is a ring of rounded arcs. Its centre shows the period's total money out ("out this month"). Pointing at an arc or its row fades the other buckets and puts that bucket's amount in the centre. Bucket rows beside the ring (below it on phones) have a 0.5rem dot in the bucket's color, start collapsed, and open to categories and transactions; with a mouse their chevron appears on hover. What's left of guilt-free spending is at the card's foot as a 1.5rem "$X left" (or "over") beside "$Y of $Z spent", over a plain bar (`PlanBar.vue`) in Guilt-free Orange. Past the plan the bar covers everything spent: the bucket's color for what was planned, Ink for the rest. A caption says when the number may still change. When it can't show, the same slot says why.
 
 The Spending Plan page is headed by what's left of the month's take-home pay, then what's left in each bucket over the same bar. Below, each bucket lists its lines: a check and the amount when it's paid, a thin bar and "$197 of $420" when it's partly spent, and one row for all those with nothing yet. Guilt-free spending is listed by category without bars, since the plan gives it one amount. A line opens to what's planned on it and this month's charges. The income split and its targets are small print at the foot.
 
