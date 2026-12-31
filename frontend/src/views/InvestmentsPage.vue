@@ -205,8 +205,10 @@ function kind(account: PlaidAccount, group: Group, withMask = false) {
   const label = subtype
     ? (SUBTYPE_LABELS[subtype] ?? subtype.charAt(0).toUpperCase() + subtype.slice(1))
     : GROUP_KIND[group]
+  // An account often carries its kind as its name ("Roth IRA"), which is already on the line above.
+  const labelWithMask = label === account.name ? `••${account.mask}` : `${label} ••${account.mask}`
   return [
-    withMask && account.mask ? `${label} ••${account.mask}` : label,
+    withMask && account.mask ? labelWithMask : label,
     account.share_percent < 100 ? `Your\u00a0${account.share_percent}%` : '',
   ]
     .filter(Boolean)

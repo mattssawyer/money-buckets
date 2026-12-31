@@ -55,6 +55,16 @@ beforeEach(() => {
 })
 
 describe('account choices', () => {
+  it('puts the last digits beside the kind, where a long name can’t cut them off', () => {
+    const wrapper = mount(AccountChoices, {
+      props: { accounts: [{ ...checking, name: 'Everyday Checking', mask: '4021' }] },
+      global: { plugins: [[PrimeVue, { unstyled: true }]] },
+    })
+
+    expect(wrapper.get('.choice-name').text()).toBe('Everyday Checking')
+    expect(wrapper.get('.choice-kind').text()).toBe('Checking ••4021')
+  })
+
   it('lists only the accounts spending can come from', () => {
     const wrapper = mountChoices()
 

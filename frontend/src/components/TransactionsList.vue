@@ -171,6 +171,13 @@ function formatDay(date: string) {
     year: day.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
   }).format(day)
 }
+
+/** The bucket and category in one line, said once when they're the same word, as for income. */
+function compactMeta(transaction: PlaidTransaction) {
+  const bucket = bucketStyle(transaction).label
+  const category = categoryLabel(transaction.category ?? 'UNCATEGORIZED')
+  return bucket === category ? bucket : `${bucket} · ${category}`
+}
 </script>
 
 <template>
@@ -212,8 +219,7 @@ function formatDay(date: string) {
                   aria-hidden="true"
                 />
                 <span class="compact-meta-text">
-                  {{ bucketStyle(transaction).label }} ·
-                  {{ categoryLabel(transaction.category ?? 'UNCATEGORIZED') }}
+                  {{ compactMeta(transaction) }}
                 </span>
               </span>
             </span>

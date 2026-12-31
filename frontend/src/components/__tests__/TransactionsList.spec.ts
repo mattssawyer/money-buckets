@@ -89,4 +89,18 @@ describe('transactions list on a phone', () => {
     expect(names(wrapper)).toHaveLength(3)
     expect(wrapper.text()).not.toContain('couldn’t load')
   })
+
+  it('says the bucket and category once when they’re the same word', async () => {
+    const paycheck = { ...row(1), amount: -2000, category: 'INCOME', bucket: null }
+    vi.mocked(getTransactionPage).mockResolvedValueOnce({
+      transactions: [row(0), paycheck],
+      total: 2,
+    })
+    const wrapper = await mountList()
+
+    expect(wrapper.findAll('.compact-meta-text').map((element) => element.text())).toEqual([
+      'Guilt-free spending · Food & drink',
+      'Income',
+    ])
+  })
 })
