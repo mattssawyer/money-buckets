@@ -296,7 +296,7 @@ Home's balance day by day (`BalanceTimeline.vue`), a column of dots each: solid 
 
 Beside the figure, a gray chip has the change over the last 30 days, with a Success arrow when it's up and an Ink one when it's down, since a balance falling between paychecks isn't an error. Under it, one line says what's left after known bills until payday. Pointing at a day (or dragging along on a phone) turns its column to Ink, and the figure and the line show that day's balance, date and payments. Pointing at a row in Coming up lights its day.
 
-Days before the history starts are a faint baseline. Under 14 days of history, or when it can't load, faint dots hold the chart's place with a line saying why. When what's coming can't load, the line under the figure says so.
+Days before the history starts are a faint baseline. An account added later counts from its first day, which says "Visa added" when pointed at, and what it brought with it isn't part of the change. Under 14 days of history, or when it can't load, faint dots hold the chart's place with a line saying why. When what's coming can't load, the line under the figure says so.
 
 ### Coming Up
 The next four payments and paychecks, soonest first. Each row leads with its date, then the payee icon, the name and how often, and a small tag for how soon: amber within three days, green for pay, gray otherwise. Guesses to confirm sit under a divider below.

@@ -55,8 +55,8 @@ import {
   type BalancePoint,
 } from '../api/InvestmentsService'
 import { DAYS_AHEAD, comingDays, lastPayday, leftUntilPay } from '../accounts/forecast'
-import { PHONE_TREND_DAYS, TREND_DAYS, balanceTrend } from '../accounts/balanceTrend'
-import { changeOver, daysBefore, formatDay } from '../investments/history'
+import { PHONE_TREND_DAYS, TREND_DAYS, balanceTrend, trendChange } from '../accounts/balanceTrend'
+import { daysBefore, formatDay } from '../investments/history'
 import { useAuth } from '../auth'
 import { fromSaved, type SavedPlan } from '../spendingPlan/savedPlan'
 import {
@@ -181,7 +181,7 @@ const payPeriodStart = computed(
 )
 const CHANGE_DAYS = 30
 const recentTrend = computed(() => trend.value?.slice(-(CHANGE_DAYS + 1)) ?? [])
-const change = computed(() => changeOver(recentTrend.value))
+const change = computed(() => trendChange(recentTrend.value))
 // Recurring payments carry no logo of their own, so they borrow one from a transaction.
 const logos = computed(
   () =>
@@ -892,19 +892,16 @@ async function openPlaidLink() {
                         :instant="pointedDay !== null"
                       />
                     </p>
-                    <p
-                      v-if="change && !pointedDay && Math.round(change.amount)"
-                      class="change-chip"
-                    >
-                      <span class="visually-hidden">{{ change.amount < 0 ? 'Down' : 'Up' }}</span>
+                    <p v-if="change && !pointedDay && Math.round(change)" class="change-chip">
+                      <span class="visually-hidden">{{ change < 0 ? 'Down' : 'Up' }}</span>
                       <component
-                        :is="change.amount < 0 ? ArrowDown : ArrowUp"
+                        :is="change < 0 ? ArrowDown : ArrowUp"
                         :size="13"
                         :stroke-width="2.25"
-                        :class="{ 'balance-change-up': change.amount > 0 }"
+                        :class="{ 'balance-change-up': change > 0 }"
                         aria-hidden="true"
                       />
-                      {{ formatWholeDollars(Math.abs(change.amount)) }}
+                      {{ formatWholeDollars(Math.abs(change)) }}
                       <span class="chip-note">{{ recentTrend.length - 1 }} days</span>
                     </p>
                   </div>

@@ -620,6 +620,29 @@ describe('homepage greeting', () => {
     expect(wrapper.get('.balance-timeline svg').attributes('aria-label')).toContain('to $1,250.50')
   })
 
+  it('keeps the balance over time when a card has just been added', async () => {
+    vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
+    const card = {
+      ...checking,
+      account_id: 'card',
+      name: 'Visa',
+      type: 'credit',
+      balances: { ...checking.balances, current: 250.5, available: null },
+    }
+    vi.mocked(getAccounts).mockResolvedValue([checking, card])
+    vi.mocked(getBalanceHistory).mockResolvedValue(
+      historyOf({ checking: Array.from({ length: 20 }, () => 1000.5) }),
+    )
+    const wrapper = mountHome()
+    await flushPromises()
+
+    expect(wrapper.get('.balance-amount').text()).toContain('$1,000.00')
+    expect(wrapper.find('.balance-trend-missing').exists()).toBe(false)
+    expect(wrapper.find('.balance-timeline').exists()).toBe(true)
+    // Checking went up 250 since; what the card owed when it was added isn't a drop.
+    expect(wrapper.get('.change-chip').text()).toMatch(/^Up\s*\$250\s*19 days$/)
+  })
+
   it('says what known bills leave until payday, and what a day ahead comes to', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 8, 20, 9, 0))

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { PlaidAccount } from '../api/PlaidService'
-import { balanceTrend } from './balanceTrend'
+import { balanceTrend, trendChange } from './balanceTrend'
 
 vi.mock('../api/PlaidService', () => ({ getAccounts: vi.fn<() => void>() }))
 
@@ -52,20 +52,45 @@ describe('balanceTrend', () => {
     expect(trend[trend.length - 2]!.value).toBe(100)
   })
 
-  it('starts when the newest account does, so linking one isn’t money arriving', () => {
-    const history = { accounts: [series('a', 100), series('b', 5000, 5)] }
-    const trend = balanceTrend([account('a'), account('b')], history, 5100)!
-    expect(trend[0]).toEqual({ date: '2026-09-05', value: 5100 })
+  it('keeps the days before a new account, which counts from its first balance', () => {
+    const card = account('Visa', { type: 'credit' })
+    const history = { accounts: [series('a', 1000), series('Visa', 300, 20)] }
+    const trend = balanceTrend([account('a'), card], history, 700)!
+
+    expect(trend).toHaveLength(20)
+    expect(trend[18]).toEqual({ date: '2026-09-19', value: 1000 })
+    expect(trend[19]).toEqual({
+      date: '2026-09-20',
+      value: 700,
+      joined: -300,
+      events: ['Visa added'],
+    })
   })
 
-  it('has nothing to show with under two weeks of days in common', () => {
-    const history = { accounts: [series('a', 100), series('b', 5000, 8)] }
-    expect(balanceTrend([account('a'), account('b')], history, 5100)).toBeNull()
-  })
-
-  it('has nothing to show when an account in the balance has no history', () => {
+  it('counts an account linked today before its first snapshot', () => {
     const accounts = [account('a'), account('b')]
-    expect(balanceTrend(accounts, { accounts: [series('a', 100)] }, 200)).toBeNull()
+    const trend = balanceTrend(accounts, { accounts: [series('a', 100)] }, 200)!
+
+    expect(trend[18]!.value).toBe(100)
+    expect(trend[19]).toMatchObject({ value: 200, joined: 100, events: ['b added'] })
+  })
+
+  it('skips days an account it already had went missing', () => {
+    const gap = series('b', 50)
+    gap.points.splice(9, 2)
+    const trend = balanceTrend(
+      [account('a'), account('b')],
+      { accounts: [series('a', 100), gap] },
+      150,
+    )!
+
+    expect(trend).toHaveLength(18)
+    expect(trend.every((day) => day.value === 150 && !day.joined)).toBe(true)
+  })
+
+  it('has nothing to show with under two weeks of days', () => {
+    const history = { accounts: [series('a', 100, 8), series('b', 5000, 12)] }
+    expect(balanceTrend([account('a'), account('b')], history, 5100)).toBeNull()
   })
 
   it('leaves out accounts the balance leaves out, such as ones not in US dollars', () => {
@@ -74,5 +99,19 @@ describe('balanceTrend', () => {
     })
     const history = { accounts: [series('a', 100), series('eur', 9)] }
     expect(balanceTrend([account('a'), euros], history, 100)![0]!.value).toBe(100)
+  })
+})
+
+describe('trendChange', () => {
+  it('leaves out what a new account brought, but not what it does after', () => {
+    const days = [
+      { date: '2026-09-01', value: 1000 },
+      { date: '2026-09-02', value: 700, joined: -300 },
+      { date: '2026-09-03', value: 650 },
+    ]
+    expect(trendChange(days)).toBe(-50)
+    // Linked on or before the first day, it's part of where the days start.
+    expect(trendChange(days.slice(1))).toBe(-50)
+    expect(trendChange(days.slice(2))).toBeNull()
   })
 })
