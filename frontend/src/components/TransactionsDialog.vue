@@ -4,7 +4,7 @@ import AppDialog from './AppDialog.vue'
 import TransactionsList from './TransactionsList.vue'
 import type { TransactionType } from '../api/PlaidService'
 
-/** Every transaction in a dialog, for wide screens. Narrower ones have the Activity page. */
+/** One bucket's or account's transactions, over the page they were asked for on. */
 const visible = defineModel<boolean>('visible', { required: true })
 /** The one type of transaction listed, or all of them. */
 const type = defineModel<TransactionType>('type')

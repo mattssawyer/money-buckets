@@ -4,7 +4,7 @@ import type { Chart as ChartJs, ChartOptions, Plugin } from 'chart.js'
 import Chart from 'primevue/chart'
 import type { AccountChange, BalancePoint } from '../api/InvestmentsService'
 import { formatDay } from '../investments/history'
-import { formatCompactMoney, formatMoney } from '../money'
+import { formatCompactMoney, formatMoney, formatWholeDollars } from '../money'
 import { gray } from '../palette'
 import { PHONE_QUERY, useMediaQuery } from '../useMediaQuery'
 
@@ -23,6 +23,12 @@ const props = defineProps<{
 const GRID = gray[100]
 // Axis labels are text, so they get the secondary grey that's readable on white.
 const TICK = gray[500]
+
+/** "$2.1K", unless the balance moves so little that two gridlines would read the same. */
+function axisLabel(value: number, ticks: { value: number }[]) {
+  const labels = new Set(ticks.map((tick) => formatCompactMoney(tick.value)))
+  return labels.size < ticks.length ? formatWholeDollars(value) : formatCompactMoney(value)
+}
 const MARKER = gray[300]
 // The crosshair's grey, as r, g, b: it fades in and out with the tooltip.
 const CROSSHAIR = [1, 3, 5].map((at) => parseInt(gray[400].slice(at, at + 2), 16)).join(', ')
@@ -113,7 +119,7 @@ const chartOptions = computed<ChartOptions<'line'>>(() => ({
         font: { family: FONT },
         maxTicksLimit: 5,
         ...(props.yTicks ? { count: props.yTicks } : {}),
-        callback: (value) => formatCompactMoney(Number(value)),
+        callback: (value, _index, ticks) => axisLabel(Number(value), ticks),
       },
     },
   },

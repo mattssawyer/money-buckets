@@ -3,7 +3,7 @@ import { nextTick } from 'vue'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { computed } from 'vue'
 import PrimeVue from 'primevue/config'
-import TransactionsDialog from '../../components/TransactionsDialog.vue'
+import { routerKey, type Router } from 'vue-router'
 import HomePage from '../HomePage.vue'
 import SpendingRing from '../../components/SpendingRing.vue'
 import {
@@ -13,7 +13,6 @@ import {
   getLinkedItemIds,
   getSpendingByBucket,
   getTransactions,
-  getTransactionPage,
   getRecurringTransactions,
   getRecurringCandidates,
   answerRecurringCandidate,
@@ -229,9 +228,12 @@ function ringSlices(wrapper: VueWrapper) {
     .map(({ key, amount }) => [key, amount])
 }
 
+const push = vi.fn<Router['push']>()
+
 function mountHome() {
   return mount(HomePage, {
     global: {
+      provide: { [routerKey as symbol]: { push } },
       plugins: [[PrimeVue, { unstyled: true }]],
       stubs: {
         teleport: true,
@@ -758,31 +760,14 @@ describe('homepage recent transactions', () => {
     expect(wrapper.text()).toContain('We couldn’t load your recent transactions.')
   })
 
-  it('opens every transaction for the selected account', async () => {
-    vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
-    vi.mocked(getTransactionPage).mockResolvedValue({ transactions: [coffee], total: 1 })
-    const wrapper = mountHome()
-    await flushPromises()
-
-    expect(getTransactionPage).not.toHaveBeenCalled()
-    await wrapper.get('.transactions-card .view-all-button').trigger('click')
-    await flushPromises()
-
-    expect(getTransactionPage).toHaveBeenCalledWith(0, 50, undefined, undefined)
-  })
-
-  it('opens View all on every transaction, whatever was picked there last', async () => {
+  it('goes to every transaction, whatever that page was narrowed to last', async () => {
     vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
     const wrapper = mountHome()
     await flushPromises()
-    const dialog = wrapper.getComponent(TransactionsDialog)
-    dialog.vm.$emit('update:type', 'SAVINGS')
-    await flushPromises()
-    expect(dialog.props('type')).toBe('SAVINGS')
 
     await wrapper.get('.transactions-card .view-all-button').trigger('click')
 
-    expect(dialog.props()).toMatchObject({ visible: true, type: undefined })
+    expect(push).toHaveBeenCalledWith({ name: 'transactions', query: { show: 'all' } })
   })
 
   it('offers no full view until there are transactions', async () => {
@@ -1175,9 +1160,11 @@ describe('homepage spending breakdown', () => {
       await flushPromises()
 
       expect(wrapper.get('.guilt-free-summary').text()).toBe('$150 over')
-      // The gauge shows how much of the spending the plan covered, then what went past it.
-      expect(wrapper.findAll('.guilt-free-tick-spent')).toHaveLength(45)
-      expect(wrapper.findAll('.guilt-free-tick-over')).toHaveLength(3)
+      // The colored part is how much of the spending the plan covered: 2,000 of 2,150.40.
+      expect(wrapper.get('.guilt-free-progress .plan-bar').classes()).toContain('plan-bar-over')
+      expect(wrapper.get('.guilt-free-progress .plan-bar-fill').attributes('style')).toMatch(
+        /93\.\d+%/,
+      )
     })
 
     it('says it covers every tracked account when one account is picked', async () => {
@@ -1263,8 +1250,8 @@ describe('homepage spending breakdown', () => {
       await flushPromises()
 
       expect(wrapper.get('.guilt-free-summary').text()).toBe('$0 left')
-      expect(wrapper.findAll('.guilt-free-tick')).toHaveLength(48)
-      expect(wrapper.find('.guilt-free-tick-spent').exists()).toBe(false)
+      expect(wrapper.get('.guilt-free-progress .plan-bar').classes()).not.toContain('plan-bar-over')
+      expect(wrapper.find('.guilt-free-progress .plan-bar-fill').exists()).toBe(false)
     })
 
     it('says how last month ended against the plan', async () => {
@@ -1539,7 +1526,7 @@ describe('homepage account selector', () => {
 })
 
 describe('homepage all recurring', () => {
-  it('opens every recurring transaction from the recurring card', async () => {
+  it('goes to every recurring transaction from the recurring card', async () => {
     vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
     const wrapper = mountHome()
     await flushPromises()
@@ -1551,7 +1538,7 @@ describe('homepage all recurring', () => {
     await viewAll?.trigger('click')
     await flushPromises()
 
-    expect(getRecurringTransactions).toHaveBeenLastCalledWith(undefined, 50, true)
+    expect(push).toHaveBeenCalledWith({ name: 'recurring', query: { show: 'recurring' } })
   })
 
   it('stays within reach when nothing is listed, so a dismissed stream can be brought back', async () => {
@@ -1603,7 +1590,7 @@ describe('homepage recurring candidates', () => {
     )
   })
 
-  it('asks about three at a time and opens the rest in the Recurring dialog', async () => {
+  it('asks about three at a time and goes to Recurring for the rest', async () => {
     vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
     vi.mocked(getRecurringCandidates).mockResolvedValue(
       ['Netflix', 'Hulu', 'Spotify', 'Gym', 'Patreon'].map((name) => ({
@@ -1620,12 +1607,10 @@ describe('homepage recurring candidates', () => {
     const names = wrapper.findAll('.candidates .transaction-name').map((name) => name.text())
     expect(names).toEqual(['Netflix', 'Hulu', 'Spotify'])
 
-    await wrapper.get('.candidates-more').trigger('click')
-
-    const dialog = wrapper.findComponent({ name: 'RecurringDialog' })
     expect(wrapper.get('.candidates-more').text()).toBe('2 more')
-    expect(dialog.props('visible')).toBe(true)
-    expect(dialog.props('startOn')).toBe('possible')
+
+    await wrapper.get('.candidates-more').trigger('click')
+    expect(push).toHaveBeenCalledWith({ name: 'recurring', query: { show: 'possible' } })
   })
 
   it('moves a confirmed payment into the recurring list', async () => {

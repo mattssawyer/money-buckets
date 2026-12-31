@@ -1,22 +1,45 @@
 <script setup lang="ts">
 import { ArrowRight, CloudOff, Pencil, Wallet } from '@lucide/vue'
-import { computed, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onMounted,
+  ref,
+  useTemplateRef,
+  watch,
+} from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import PageHeader from '../components/PageHeader.vue'
 import SkeletonCard from '../components/SkeletonCard.vue'
 import SkeletonRows from '../components/SkeletonRows.vue'
 import SpendingPlanOverview from '../components/SpendingPlanOverview.vue'
 import SpendingPlanDialog from '../components/SpendingPlanDialog.vue'
+import {
+  getSpendingByBucket,
+  type SpendingByBucket,
+  type TransactionType,
+} from '../api/PlaidService'
 import { getSpendingPlan } from '../api/SpendingPlanService'
 import { refreshSidebar } from '../sidebar'
+import { periodRange } from '../spending/period'
+import { PLAN_PARTS } from '../spendingPlan/progress'
 import { fromSaved, type SavedPlan } from '../spendingPlan/savedPlan'
 
 type DialogMode = 'setup' | 'edit'
 
+const TransactionsDialog = defineAsyncComponent(
+  () => import('../components/TransactionsDialog.vue'),
+)
+
 const loading = ref(true)
 const loadError = ref(false)
 const savedPlan = ref<SavedPlan | null>(null)
+/** What's gone out this month, to measure the plan against. */
+const spending = ref<SpendingByBucket>()
+const spendingFailed = ref(false)
+let latestSpending = 0
 const dialogVisible = ref(false)
 const dialogMode = ref<DialogMode>('setup')
 // Whether the dialog opens on the buffer's percent rather than at the top.
@@ -33,7 +56,8 @@ async function loadPlan() {
   loading.value = true
   loadError.value = false
   try {
-    const saved = await getSpendingPlan()
+    // The plan is worth showing without its spending, so only the plan can fail the page.
+    const [saved] = await Promise.all([getSpendingPlan(), loadSpending()])
     savedPlan.value = saved ? fromSaved(saved) : null
   } catch {
     loadError.value = true
@@ -42,11 +66,27 @@ async function loadPlan() {
   }
 }
 
+/** The last answer stays when this fails, with a line saying so. */
+async function loadSpending() {
+  const request = ++latestSpending
+  try {
+    const loaded = await getSpendingByBucket(undefined, periodRange('THIS_MONTH'))
+    if (request !== latestSpending) return
+    spending.value = loaded
+    spendingFailed.value = false
+  } catch {
+    if (request !== latestSpending) return
+    // An answer kept from last month would be measured against the wrong one.
+    if (spending.value?.start !== periodRange('THIS_MONTH').start) spending.value = undefined
+    spendingFailed.value = true
+  }
+}
+
 /** Loads the plan again behind what's on screen, which stays if that fails. */
 async function refresh() {
   if (loadError.value) return loadPlan()
   try {
-    const saved = await getSpendingPlan()
+    const [saved] = await Promise.all([getSpendingPlan(), loadSpending()])
     savedPlan.value = saved ? fromSaved(saved) : null
   } catch {
     // The plan on screen is still the last answer.
@@ -54,15 +94,53 @@ async function refresh() {
 }
 defineExpose({ refresh })
 
+const route = useRoute()
+const router = useRouter()
+const overview = useTemplateRef('overview')
+
+// The sidebar's buckets link to their part of the page, which is there once the plan has loaded.
+watch(
+  () => (route.name === 'spending-plan' && !loading.value ? route.hash : ''),
+  async (hash) => {
+    const bucket = PLAN_PARTS.find((id) => hash === `#${id}`)
+    if (!bucket) return
+    // After the frame has put the page back to where it was scrolled.
+    await nextTick()
+    overview.value?.showBucket(bucket)
+    // Out of the address again, so the same link works twice.
+    void router.replace({ hash: '' })
+  },
+  { immediate: true, flush: 'post' },
+)
+
 function openDialog(mode: DialogMode, buffer = false) {
   dialogMode.value = mode
   focusBuffer.value = buffer
   dialogVisible.value = true
 }
 
+// The dialog is loaded the first time it's opened, then kept, so it can close and hand focus back.
+const transactionsOpened = ref(false)
+const transactionsVisible = ref(false)
+const listedType = ref<TransactionType>()
+
+function openTransactions(type: TransactionType) {
+  listedType.value = type
+  transactionsOpened.value = true
+  transactionsVisible.value = true
+}
+
+/** A corrected payee can move between lines and buckets, here and in the sidebar. */
+function onTransactionsChanged() {
+  void loadSpending()
+  void refreshSidebar()
+}
+
 function onSaved(plan: SavedPlan) {
   savedPlan.value = plan
   dialogVisible.value = false
+  // Saving can put payees on other lines.
+  void loadSpending()
   void refreshSidebar()
 }
 </script>
@@ -112,9 +190,14 @@ function onSaved(plan: SavedPlan) {
 
       <SpendingPlanOverview
         v-else-if="savedPlan"
+        ref="overview"
         :plan="savedPlan"
+        :spending="spending"
+        :spending-failed="spendingFailed"
         @edit-buffer="openDialog('edit', true)"
         @start-over="openDialog('setup')"
+        @retry-spending="loadSpending"
+        @open-transactions="openTransactions"
       />
 
       <section v-else class="panel plan-prompt" aria-labelledby="plan-prompt-heading">
@@ -148,6 +231,12 @@ function onSaved(plan: SavedPlan) {
       :replacing="dialogMode === 'setup' && savedPlan != null"
       :focus-buffer="focusBuffer"
       @saved="onSaved"
+    />
+    <TransactionsDialog
+      v-if="transactionsOpened"
+      v-model:visible="transactionsVisible"
+      v-model:type="listedType"
+      @changed="onTransactionsChanged"
     />
   </div>
 </template>

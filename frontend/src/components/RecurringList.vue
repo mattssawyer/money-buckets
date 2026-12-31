@@ -177,7 +177,10 @@ watch(
   () => props.startOn,
   (startOn) => (tab.value = startOn ?? 'recurring'),
 )
-defineExpose({ refresh: () => load(!error.value && rows.value.length > 0) })
+defineExpose({
+  refresh: () => load(!error.value && rows.value.length > 0),
+  show: (next: Tab) => (tab.value = next),
+})
 
 /**
  * Plaid's streams and Jev's candidates together, answered or not. A quiet load swaps the rows

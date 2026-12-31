@@ -94,7 +94,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="frame" class="app-shell">
-    <AppSidebar @changed="refresh" />
+    <AppSidebar />
     <div
       v-if="pulled"
       class="pull"

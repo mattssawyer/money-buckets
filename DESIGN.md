@@ -139,7 +139,7 @@ Future screens should not drift toward bank-app blue (corporate blue headers or 
 - White cards with a crisp edge and a soft shadow on a #fcfcfc page
 - A full sidebar with the buckets and accounts nested in it, on small glossy tiles
 - Cards for the figures that lead a page; lists sit straight on the page under a ruled heading
-- One memorable drawing per card (the dotted timeline, the bucket ring, the ticked gauge) and very few words around it
+- One memorable drawing per card (the dotted timeline, the bucket ring, the plain bar) and very few words around it
 - Tabular figures for every amount
 - The same layout at every size: a left sidebar on desktop becomes a narrow rail on small laptops and a bottom tab bar on phones, and big dialogs become full-screen sheets
 
@@ -151,11 +151,11 @@ A white ledger with four bucket inks. Neutrals do almost all the work, and color
 - **Ink** (`ink`): the primary color. Body text, headings, primary buttons, the on state of switches, the active nav marker, focus outlines and the tooltip background. The app has no brand hue. Near-black is the accent.
 
 ### Secondary
-The four bucket colors work as a single categorical set. They come from a validated data-visualization palette. Spending views (Home, transaction lists) order buckets fixed costs, guilt-free, savings, investments, the server's order; the spending plan orders its own buckets fixed costs, investments, savings, guilt-free.
+The four bucket colors work as a single categorical set. They come from a validated data-visualization palette. Spending views (Home, transaction lists) order buckets fixed costs, guilt-free, savings, investments, the server's order, and so does the Spending Plan page. The plan's editor asks for them as fixed costs, investments, savings, then guilt-free, which is what's left.
 - **Fixed-costs Blue** (`fixed-costs-blue`): fixed costs everywhere they're charted or tagged, and nothing else. On the Investments page bank accounts are drawn in ink and loans in gray, so blue keeps its one meaning.
 - **Investments Orange** (`investments-orange`): the investments bucket, and investment accounts on the Investments page.
 - **Savings Green** (`savings-green`): the savings bucket.
-- **Guilt-free Gold** (`guilt-free-gold`): guilt-free spending, including the fill of the guilt-free progress bar on Home.
+- **Guilt-free Gold** (`guilt-free-gold`): guilt-free spending, including its bar on Home and on the Spending Plan page.
 
 ### Tertiary
 Status colors, used only when they mean something:
@@ -166,7 +166,7 @@ Status colors, used only when they mean something:
 ### Neutral
 - **Canvas** (`canvas`): the page background, a shade off white. Cards stand forward by their edge and shadow.
 - **Sidebar** (`sidebar`): the rail’s surface, and side panels inside dialogs. The full sidebar has a faint warm-to-cool wash instead (`--app-sidebar-wide`), so it reads as a place of its own.
-- **Dot** (`dot`, `dot-strong`): the days under a balance and the unfilled ticks of a gauge. Decoration only. The stronger one marks the current pay period.
+- **Dot** (`dot`, `dot-strong`): the days under a balance. Decoration only. The stronger one marks the current pay period.
 - **Tab bar and title bar**: canvas at 86% with a blur, on phones.
 - **Surface** (`surface`): cards, dialogs, popovers, and the switch knob.
 - **Inset** (`inset`, `inset-hover`): recessed areas inside a card, such as payee icon fallbacks, progress tracks, the switch's off state and hovered nav icons. Skeletons use inset too.
@@ -259,12 +259,12 @@ Quiet and precise: every control is a neutral shape with one clear state change.
 - **Error:** PrimeVue error messages with a pale red surface, a red hairline and Danger text, without a shadow.
 
 ### Navigation
-- **Desktop sidebar (1200px and up):** the logo and name, then 2.25rem rows: Home, Transactions, Recurring (with a black count of guesses to confirm) and Investments. Transactions and Recurring open their dialogs over any page. Two sections that fold follow. Plan has the Spending Plan page and, joined to it by a thin curved line, the four buckets with what's left of each this month. Accounts has every tracked account with your part of its balance, and All accounts. A bucket or an account opens the transactions dialog on just its own. Settings is pinned to the bottom. The page you're on has a soft gray gradient behind it. Figures are kept between pages and update quietly; when one can't load, a line says so with Try again. It lives in `MainMenu.vue`, with its data in `sidebar.ts`.
+- **Desktop sidebar (1200px and up):** the logo and name, then 2.25rem rows: Home, Transactions, Recurring (with a black count of guesses to confirm) and Investments. Every row goes to a page, and nothing in the sidebar opens a dialog. Two sections that fold follow. Plan has the Spending Plan page and, joined to it by a thin curved line, the four buckets with what's left of each this month. Accounts has every tracked account with your part of its balance, and All accounts. What's nested under a page is a place on it: a bucket scrolls the Spending Plan to its lines and picks them out for a moment, and an account opens Accounts on its details, with its own row marked as current. Settings is pinned to the bottom. The page you're on has a soft gray gradient behind it. Figures are kept between pages and update quietly; when one can't load, a line says so with Try again. It lives in `MainMenu.vue`, with its data in `sidebar.ts`.
 - **Rail (901 to 1199px):** the logo, then icon-over-label items (18px Lucide icons at stroke 1.75, labels at 0.6875rem/500), with Settings pinned to the bottom. Inactive items are Ink Secondary, and hovered icons get an inset tile. The active item is Ink, its icon sits on the same 7% ink tile, faintly filled, and a 4px Ink bar marks the left edge.
 - **Transaction types:** above the full transaction list, a row of quiet text buttons narrows it to one bucket or to money coming in. Buckets carry their color as a dot, and the one picked sits on Inset. While one is picked, rows leave out the bucket. On phones the row scrolls sideways to the screen's edges.
 - **Phone tab bar (900px and below):** Home, Activity, Plan, Investments and Accounts, on a translucent canvas with blur and a hairline top border. The active bar moves to the top edge. Settings is under the avatar and has a back button. Tapping the tab you're on goes back to the top.
 - **Page header (`PageHeader.vue`):** the title, its actions and the avatar. On phones the title is large (1.75rem), actions shrink to icons, and once the title scrolls away a slim bar with the page's name fades in at the top.
-- **Activity (below 1200px):** Transactions and Recurring as one page, with the account to list. Home's View all goes there. The full sidebar opens the same lists in dialogs instead. On phones, transactions keep loading as you scroll.
+- **Transactions and Recurring:** a page each (`/transactions`, `/recurring`), with the account to list. Home's View all goes there. Below 1200px they share one entry, Activity, and are tabs on it; it reopens on the last one used. On phones, transactions keep loading as you scroll.
 
 ### Tile
 A 1.5rem rounded square with a white icon, lit from above: a slight gradient, a bright top edge and a shadow in its own color (`.tile` in `main.css`). Black for accounts and card titles, and a bucket's color for that bucket. It marks things you have, so pages and actions keep plain line icons, and payees keep round ones.
@@ -279,7 +279,9 @@ The only place for explanations. A 14px Lucide info icon in Ink Secondary turns 
 Where its card is at least 36rem wide a transaction is a single 3.25rem line in columns: a 2rem round payee icon (the merchant's logo, or a category icon on an inset circle), the name at 500, the bucket's dot and name, the date ("Today", "Yesterday", then "Dec 28"), and the amount on the right. There are no dividers; the row under the pointer gets an inset highlight that reaches past the text. Narrower cards fold it to two lines. A pending transaction has a small inset tag beside its name. Inflows are Success green. The whole row is a button that opens the payee correction dialog, which has the category. Home shows eight (five on phones) and never scrolls inside the page; View all has the rest.
 
 ### Account Row
-An account is a black tile, its name, a quiet second line and its balance on the right (`AccountTile.vue`). On Accounts, a phone shows what each one counts toward ("Spending and net worth · Your 50%"), and a tap opens its switches, one account at a time; wider screens show the switches in columns with one set of names at the top. On Investments each row has a small trend line without a scale, and picking a row puts that account on the big chart, where it can be left out of net worth. Phones show the change as a percent only.
+An account is a black tile, its name, a quiet second line and its balance on the right (`AccountTile.vue`). Accounts lists them by kind, with each group's total beside its heading and nothing above the first group. A shared account is listed at the user's share ("Your 50% of $2,140.50"), and the second line says only what an account is left out of ("Not in spending"). Picking a row shows its details in a card beside the list, or in a sheet at 900px and below: the full balance, three months of history, its latest transactions and its switches.
+
+On Investments the accounts sit in three columns under the chart, Invested, Cash and Owed, each headed by its total, change and trend line. What's owed is a positive amount, so up means owing more; its arrow is green when it falls. Picking a total or an account puts it on the big chart, where an account can be left out of net worth. At 1100px and below the columns stack, the trend line moves beside the total, and each account gets a small one. Phones show an account's change as a percent only.
 
 ### Bottom Sheet
 Every dialog is an `AppDialog.vue`. On phones, small editors (`class="bottom-sheet"`) come up from the bottom edge at full width, with Save across the sheet, and whole forms (`.app-sheet`) take the screen but for a strip of the page behind. A sheet follows a finger down from its grabber, or from its content once that's scrolled to the top, and closes past a third of its height or with a flick. Pulling up gives a little and springs back. It opens over 420ms and closes over 280ms on `cubic-bezier(0.32, 0.72, 0, 1)`, stays above the keyboard, and is a step in the browser's history, so swiping back closes it. The short delete confirmation stays centred.
@@ -296,18 +298,20 @@ Days before the history starts are a faint baseline. Under 14 days of history, o
 ### Coming Up
 The next four payments and paychecks, soonest first. Each row leads with its date, then the payee icon, the name and how often, and a small tag for how soon: amber within three days, green for pay, gray otherwise. Guesses to confirm sit under a divider below.
 
-### Bucket Ring and Gauge
-Spending on Home is a ring of rounded arcs. Its centre shows the period's total money out ("out this month"). Pointing at an arc or its row fades the other buckets and puts that bucket's amount in the centre. Bucket rows beside the ring (below it on phones) have a 0.5rem dot in the bucket's color, start collapsed, and open to categories and transactions; with a mouse their chevron appears on hover. What's left of guilt-free spending is at the card's foot as a 1.5rem "$X left" (or "over") beside "$Y of $Z spent", over a gauge of 48 ticks, the spent ones in Guilt-free Gold. Past the plan the gauge covers everything spent: gold for what was planned, Ink for the rest. A caption says when the number may still change. When it can't show, the same slot says why. The Spending Plan page's legend uses the same dots with a 1.125rem/550 figure, and its lists are headed by bucket tiles.
+### Bucket Ring and Plain Bar
+Spending on Home is a ring of rounded arcs. Its centre shows the period's total money out ("out this month"). Pointing at an arc or its row fades the other buckets and puts that bucket's amount in the centre. Bucket rows beside the ring (below it on phones) have a 0.5rem dot in the bucket's color, start collapsed, and open to categories and transactions; with a mouse their chevron appears on hover. What's left of guilt-free spending is at the card's foot as a 1.5rem "$X left" (or "over") beside "$Y of $Z spent", over a plain bar (`PlanBar.vue`) in Guilt-free Gold. Past the plan the bar covers everything spent: the bucket's color for what was planned, Ink for the rest. A caption says when the number may still change. When it can't show, the same slot says why.
+
+The Spending Plan page is headed by what's left of the month's take-home pay, then what's left in each bucket over the same bar. Below, each bucket lists its lines: a check and the amount when it's paid, a thin bar and "$197 of $420" when it's partly spent, and one row for all those with nothing yet. Guilt-free spending is listed by category without bars, since the plan gives it one amount. A line opens to what's planned on it and this month's charges. The income split and its targets are small print at the foot.
 
 ### Motion
-Data arrives once: the timeline is drawn left to right, the ring draws, the gauge fills (about half a second, easing out). After that, figures roll and arcs glide when the account or period changes, and hover states answer in 120 to 160ms. Page layout never animates in. All of it is off under `prefers-reduced-motion`.
+Data arrives once: the timeline is drawn left to right, the ring draws, the bars fill (about half a second, easing out). After that, figures roll and arcs glide when the account or period changes, and hover states answer in 120 to 160ms. Page layout never animates in. All of it is off under `prefers-reduced-motion`.
 
 ## Do's and Don'ts
 
 ### Do:
 - **Do** take every color, radius, shadow and font size from the `--app-*` and `--text-*` tokens in `frontend/src/assets/main.css`, or from the gray scale in `frontend/src/palette.ts` where CSS variables can't reach (charts, the PrimeVue preset).
 - **Do** keep primary actions, selection and focus in Ink (#171717).
-- **Do** show each bucket in its own color, in the order its view uses: fixed costs, guilt-free, savings, investments in spending views; fixed costs, investments, savings, guilt-free in the plan.
+- **Do** show each bucket in its own color, in the order its view uses: fixed costs, guilt-free, savings, investments wherever spending is shown; fixed costs, investments, savings, guilt-free in the plan's editor.
 - **Do** make every tap target at least 44px on touch screens (`--app-touch-target`): add `.hit-area` to small custom controls rather than resizing them.
 - **Do** use tabular numerals and `money.ts` formatting for every amount.
 - **Do** put explanations behind the Info Tip, not in paragraphs of hint text.

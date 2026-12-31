@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import HomePage from '../views/HomePage.vue'
+import { lastActivityList } from '../activityList'
 import { installSheetHistory } from '../sheetHistory'
 
 declare module 'vue-router' {
@@ -16,16 +17,22 @@ if (window.history.state?.sheet) {
   window.history.replaceState({ ...window.history.state, sheet: undefined }, '')
 }
 
+// One page, so its account and place are kept between the two lists.
+const activityPage = () => import('../views/ActivityPage.vue')
+
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     { path: '/', name: 'home', component: HomePage, meta: { framed: true } },
     {
-      path: '/activity',
-      name: 'activity',
-      component: () => import('../views/ActivityPage.vue'),
+      path: '/transactions',
+      name: 'transactions',
+      component: activityPage,
       meta: { framed: true },
     },
+    { path: '/recurring', name: 'recurring', component: activityPage, meta: { framed: true } },
+    // Where both lists used to be.
+    { path: '/activity', redirect: () => ({ name: lastActivityList.value, query: {} }) },
     {
       path: '/welcome',
       name: 'welcome',

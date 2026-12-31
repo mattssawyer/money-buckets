@@ -67,6 +67,17 @@ export function formatChange(change: Change): string {
   return `${amount} (${formatPercent(change.percent)})`
 }
 
+/** Several balances as one: each day's total of those that had started by then. */
+export function sumOfPoints(series: BalancePoint[][]): BalancePoint[] {
+  const totals = new Map<string, number>()
+  for (const point of series.flat()) {
+    totals.set(point.date, (totals.get(point.date) ?? 0) + point.value)
+  }
+  return [...totals]
+    .map(([date, value]) => ({ date, value: Math.round(value * 100) / 100 }))
+    .sort((a, b) => a.date.localeCompare(b.date))
+}
+
 /** The change in as few characters as fit a phone's list, such as "+5.3%". */
 export function formatShortChange(change: Change): string {
   return change.percent == null ? formatSignedMoney(change.amount) : formatPercent(change.percent)
