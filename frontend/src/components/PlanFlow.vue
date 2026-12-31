@@ -211,6 +211,17 @@ const sourceLabelStyle = {
   font-weight: 600;
 }
 
+/* On a phone the drawing shrinks, so its labels do too, or they'd run past the card's edges. */
+@media (max-width: 480px) {
+  .flow-label-name {
+    font-size: var(--text-base);
+  }
+
+  .flow-source-label {
+    font-size: var(--text-xs);
+  }
+}
+
 /*
  * The money pours in from the left: each band sweeps out in turn, its bucket and label just
  * behind it, and what's left arrives last.

@@ -71,6 +71,19 @@ export default definePreset(Aura, {
         color: 'var(--app-danger)',
         shadow: 'none',
       },
+      // Notices stay neutral: the palette's yellow and blue belong to the buckets.
+      warn: {
+        background: 'var(--app-surface)',
+        borderColor: 'var(--app-control-border)',
+        color: '{text.color}',
+        shadow: 'none',
+      },
+      info: {
+        background: 'var(--app-surface)',
+        borderColor: 'var(--app-control-border)',
+        color: '{text.color}',
+        shadow: 'none',
+      },
       secondary: {
         background: '{surface.50}',
         borderColor: '{surface.200}',

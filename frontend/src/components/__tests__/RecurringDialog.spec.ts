@@ -157,7 +157,7 @@ describe('recurring dialog', () => {
     vi.mocked(answerRecurringCandidate).mockReturnValueOnce(
       new Promise((resolve) => (saveAnswer = resolve)),
     )
-    await wrapper.get('button[aria-label="Alabama Power doesn’t repeat"]').trigger('click')
+    await wrapper.get('button[aria-label="Not recurring: Alabama Power"]').trigger('click')
     await flushPromises()
 
     // The row has moved before the save is even answered.
@@ -198,7 +198,7 @@ describe('recurring dialog', () => {
       youtube,
       { ...power, status: 'DISMISSED' },
     ])
-    await wrapper.get('button[aria-label="Alabama Power doesn’t repeat"]').trigger('click')
+    await wrapper.get('button[aria-label="Not recurring: Alabama Power"]').trigger('click')
     await flushPromises()
     finishLoad([youtube, power])
     await flushPromises()
@@ -215,8 +215,8 @@ describe('recurring dialog', () => {
       .mockReturnValueOnce(new Promise((resolve) => (savePower = resolve)))
       .mockReturnValueOnce(new Promise((_, reject) => (failRent = reject)))
 
-    await wrapper.get('button[aria-label="Alabama Power doesn’t repeat"]').trigger('click')
-    await wrapper.get('button[aria-label="Sterling Group doesn’t repeat"]').trigger('click')
+    await wrapper.get('button[aria-label="Not recurring: Alabama Power"]').trigger('click')
+    await wrapper.get('button[aria-label="Not recurring: Sterling Group"]').trigger('click')
     savePower()
     await flushPromises()
     // Rent's answer is still being saved, so a load now would show its row as it was.
@@ -237,7 +237,7 @@ describe('recurring dialog', () => {
       new Promise((resolve) => (saveAnswer = resolve)),
     )
 
-    await wrapper.get('button[aria-label="Alabama Power doesn’t repeat"]').trigger('click')
+    await wrapper.get('button[aria-label="Not recurring: Alabama Power"]').trigger('click')
     await wrapper.setProps({ visible: false })
     expect(wrapper.emitted('changed')).toBeUndefined()
 
@@ -275,7 +275,7 @@ describe('recurring dialog', () => {
 
     await wrapper.setProps({ visible: true })
     await flushPromises()
-    await wrapper.get('button[aria-label="Alabama Power doesn’t repeat"]').trigger('click')
+    await wrapper.get('button[aria-label="Not recurring: Alabama Power"]').trigger('click')
     await flushPromises()
     expect(wrapper.emitted('changed')).toBeUndefined()
 
@@ -292,9 +292,9 @@ describe('recurring dialog', () => {
     const wrapper = mountDialog({ visible: true })
     await flushPromises()
 
-    expect(wrapper.find('button[aria-label="Mystery doesn’t repeat"]').exists()).toBe(false)
+    expect(wrapper.find('button[aria-label="Not recurring: Mystery"]').exists()).toBe(false)
 
-    await wrapper.get('button[aria-label="Alabama Power doesn’t repeat"]').trigger('click')
+    await wrapper.get('button[aria-label="Not recurring: Alabama Power"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain(

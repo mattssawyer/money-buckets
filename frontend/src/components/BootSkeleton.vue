@@ -75,7 +75,7 @@ defineProps<{ home: boolean }>()
   justify-content: space-between;
   gap: 0.75rem;
   min-height: var(--app-control-height);
-  margin-bottom: 1.125rem;
+  margin-bottom: 1.25rem;
 }
 
 /* On the bare page, the card skeleton's grey would barely show. */
@@ -115,12 +115,12 @@ defineProps<{ home: boolean }>()
 }
 
 .boot-transactions :deep(.skeleton-rows) {
-  max-height: 18rem;
+  max-height: calc(5 * 3.5rem - 1px);
   overflow: hidden;
 }
 
 .boot-recurring :deep(.skeleton-rows) {
-  max-height: 13.5rem;
+  max-height: calc(4 * 3.5rem - 1px);
   overflow: hidden;
 }
 
@@ -167,10 +167,6 @@ defineProps<{ home: boolean }>()
 }
 
 @media (max-width: 640px) {
-  .boot-card {
-    padding: 1.125rem 1.125rem 1.25rem;
-  }
-
   .boot-ring {
     width: min(100%, 18rem);
   }

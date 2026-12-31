@@ -29,7 +29,7 @@ const AMOUNT_WIDTHS = ['3.5rem', '4.25rem', '3rem', '4rem']
 <style scoped>
 .skeleton-rows {
   display: grid;
-  margin: 1rem 0 0;
+  margin: 0.5rem 0 0;
   padding: 0;
   list-style: none;
 }
@@ -39,8 +39,8 @@ const AMOUNT_WIDTHS = ['3.5rem', '4.25rem', '3rem', '4rem']
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  min-height: 3.25rem;
-  padding: 0.625rem 0;
+  min-height: 3.5rem;
+  padding: 0.5rem 0;
 }
 
 .skeleton-row:not(:last-child)::after {
@@ -60,11 +60,5 @@ const AMOUNT_WIDTHS = ['3.5rem', '4.25rem', '3rem', '4rem']
 
 .skeleton-amount {
   margin-left: auto;
-}
-
-@media (max-width: 640px) {
-  .skeleton-row {
-    min-height: 3.5rem;
-  }
 }
 </style>

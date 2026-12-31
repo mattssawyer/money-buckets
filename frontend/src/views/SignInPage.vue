@@ -93,7 +93,7 @@ async function createAccount() {
   display: block;
   width: 2.25rem;
   height: 2.25rem;
-  border-radius: 0.5625rem;
+  border-radius: var(--app-radius-chip);
 }
 
 .sign-in-brand span {
@@ -134,6 +134,7 @@ async function createAccount() {
   font-size: var(--text-sm);
   line-height: 1.6;
   text-align: center;
+  text-wrap: balance;
 }
 
 .sign-in-legal a {

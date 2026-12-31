@@ -840,6 +840,7 @@ async function openPlaidLink() {
                       class="transaction-logo"
                       :logo-url="transaction.logo_url"
                       :category="transaction.category"
+                      :category-detailed="transaction.category_detailed"
                     />
                     <span class="transaction-details">
                       <span class="transaction-name">{{ transactionLabel(transaction) }}</span>
@@ -921,7 +922,11 @@ async function openPlaidLink() {
                     :key="stream.stream_id"
                     class="transaction-row"
                   >
-                    <PayeeIcon class="transaction-logo" :category="stream.category" />
+                    <PayeeIcon
+                      class="transaction-logo"
+                      :category="stream.category"
+                      :category-detailed="stream.category_detailed"
+                    />
                     <span class="transaction-details">
                       <span class="transaction-name">{{ recurringLabel(stream) }}</span>
                       <span class="transaction-meta">
@@ -972,7 +977,11 @@ async function openPlaidLink() {
                       :key="candidate.stream_id"
                       class="transaction-row"
                     >
-                      <PayeeIcon class="transaction-logo" :category="candidate.category" />
+                      <PayeeIcon
+                        class="transaction-logo"
+                        :category="candidate.category"
+                        :category-detailed="candidate.category_detailed"
+                      />
                       <span class="transaction-details">
                         <span class="transaction-name">{{ recurringLabel(candidate) }}</span>
                         <span class="transaction-meta">
@@ -1157,13 +1166,13 @@ async function openPlaidLink() {
                       aria-hidden="true"
                     />
                     <span class="spending-legend-label">{{ entry.label }}</span>
-                    <span class="spending-legend-amount">{{ formatBalance(entry.amount) }}</span>
                     <ChevronDown
                       class="spending-chevron"
                       :size="14"
                       :stroke-width="1.75"
                       aria-hidden="true"
                     />
+                    <span class="spending-legend-amount">{{ formatBalance(entry.amount) }}</span>
                   </button>
                   <div
                     :id="`spending-row-${entry.key}`"
@@ -1184,15 +1193,15 @@ async function openPlaidLink() {
                           @click="toggle(category)"
                         >
                           <span class="spending-legend-label">{{ category.label }}</span>
-                          <span class="spending-legend-amount">
-                            {{ formatBalance(category.amount) }}
-                          </span>
                           <ChevronDown
                             class="spending-chevron"
                             :size="14"
                             :stroke-width="1.75"
                             aria-hidden="true"
                           />
+                          <span class="spending-legend-amount">
+                            {{ formatBalance(category.amount) }}
+                          </span>
                         </button>
                         <div
                           :id="`spending-category-${entry.key}-${category.category}`"
@@ -1279,7 +1288,7 @@ async function openPlaidLink() {
         <section v-else class="panel account-prompt" aria-labelledby="account-prompt-heading">
           <div class="account-prompt-content">
             <div class="account-icon" aria-hidden="true">
-              <Landmark :size="22" :stroke-width="1.5" />
+              <Landmark :size="24" :stroke-width="1.75" />
             </div>
             <h2 id="account-prompt-heading">Add your first account</h2>
             <p>Connect a bank or credit card to see your balance, spending and bills here.</p>
@@ -1369,12 +1378,12 @@ async function openPlaidLink() {
   flex-wrap: wrap;
   gap: 0.75rem;
   min-height: var(--app-control-height);
-  margin-bottom: 1.125rem;
+  margin-bottom: 1.25rem;
 }
 
 .reconnect-notice,
 .same-institution-notice {
-  margin-bottom: 1.125rem;
+  margin-bottom: 1.25rem;
 }
 
 .overview-actions {
@@ -1512,22 +1521,6 @@ async function openPlaidLink() {
   justify-content: space-between;
 }
 
-/* Placeholder rows as tall as the loaded rows, so the cards below don't move when data lands. */
-.transactions-card :deep(.skeleton-row) {
-  min-height: 3.75rem;
-}
-
-.recurring-card :deep(.skeleton-row) {
-  min-height: 3.25rem;
-}
-
-@media (max-width: 640px) {
-  .transactions-card :deep(.skeleton-row),
-  .recurring-card :deep(.skeleton-row) {
-    min-height: 3.75rem;
-  }
-}
-
 /* A ring the size of the chart's, while the first breakdown loads. */
 .spending-ring-skeleton {
   border-radius: 50%;
@@ -1593,8 +1586,9 @@ async function openPlaidLink() {
   align-content: start;
   gap: 0.125rem;
   min-height: 0;
-  margin: 0;
-  padding: 0 0.25rem 0 0;
+  /* The scrollbar sits in the card's padding, so amounts end at the card's content edge. */
+  margin: 0 -1rem 0 0;
+  padding: 0 1rem 0 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   list-style: none;
@@ -1607,7 +1601,7 @@ async function openPlaidLink() {
 .spending-legend-row {
   display: flex;
   align-items: center;
-  gap: 0.625rem;
+  gap: 0.5rem;
   width: 100%;
   min-height: 1.75rem;
   padding: 0;
@@ -1675,7 +1669,7 @@ async function openPlaidLink() {
   gap: 0.125rem;
   margin: 0;
   /* Lines category names up with the bucket name, past the swatch. */
-  padding: 0 0 0.375rem 1.125rem;
+  padding: 0 0 0.5rem 1rem;
   list-style: none;
 }
 
@@ -1693,21 +1687,28 @@ async function openPlaidLink() {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   margin: 0;
-  /* Amounts line up with the category amounts, left of the chevron column. */
-  padding: 0 1.5rem 0.25rem 0.75rem;
+  padding: 0 0 0.25rem 0.75rem;
   list-style: none;
 }
 
 /* Without buckets, transactions sit right under a top row, so indent past its swatch too. */
 .spending-legend > li > .spending-panel > .spending-transactions {
-  padding-left: 1.875rem;
+  padding-left: 1.75rem;
 }
 
 .spending-transaction-row {
   display: flex;
   align-items: baseline;
   gap: 0.5rem;
-  min-height: 1.375rem;
+  min-height: 1.5rem;
+}
+
+/*
+ * Over the button reset below, which would put the name at body size beside a caption amount. The
+ * browser's own button padding would also pull the amount in from the others' right edge.
+ */
+.spending-transaction-row.transaction-button {
+  padding: 0;
   font-size: var(--text-xs);
 }
 
@@ -1792,7 +1793,7 @@ li.spending-legend-row {
   color: var(--app-text);
   background-color: var(--app-surface);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23666666' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-position: right 0.4rem center;
+  background-position: right 0.5rem center;
   background-repeat: no-repeat;
   border: 1px solid var(--app-control-border);
   border-radius: var(--app-radius-chip);
@@ -1838,7 +1839,7 @@ li.spending-legend-row {
 .card-title-row {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.25rem;
 }
 
 .account-select {
@@ -1849,7 +1850,7 @@ li.spending-legend-row {
   color: var(--app-text);
   background-color: var(--app-surface);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23666666' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-position: right 0.4rem center;
+  background-position: right 0.5rem center;
   background-repeat: no-repeat;
   border: 1px solid var(--app-control-border);
   border-radius: var(--app-radius-chip);
@@ -1868,8 +1869,11 @@ li.spending-legend-row {
 .transactions-list {
   display: grid;
   align-content: start;
-  margin: 1rem 0 0;
-  padding: 0 0.25rem 0.25rem 0;
+  /* Every row keeps its height; a capped grid would otherwise squash them to fit. */
+  grid-auto-rows: max-content;
+  /* The scrollbar sits in the card's padding, so amounts end at the card's content edge. */
+  margin: 0.5rem -1rem 0 0;
+  padding: 0 1rem 0 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   list-style: none;
@@ -1879,12 +1883,14 @@ li.spending-legend-row {
 
 .transactions-card .transactions-list,
 .transactions-card :deep(.skeleton-rows) {
-  max-height: 18rem;
+  /* Five whole rows, less the last one's divider. */
+  max-height: calc(5 * 3.5rem - 1px);
 }
 
 .recurring-card .transactions-list,
 .recurring-card :deep(.skeleton-rows) {
-  max-height: 13.5rem;
+  /* Four whole rows, less the last one's divider. */
+  max-height: calc(4 * 3.5rem - 1px);
 }
 
 /* Placeholder rows fill the list's height and are cut off where it scrolls. */
@@ -1894,7 +1900,7 @@ li.spending-legend-row {
 
 .candidates {
   margin-top: 1rem;
-  padding-top: 0.875rem;
+  padding-top: 1rem;
   border-top: 1px solid var(--app-divider);
 }
 
@@ -1962,8 +1968,8 @@ li.spending-legend-row {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  min-height: 3.25rem;
-  padding: 0.625rem 0;
+  min-height: 3.5rem;
+  padding: 0.5rem 0;
 }
 
 .transaction-row:not(:last-child)::after {
@@ -2165,17 +2171,12 @@ li.spending-legend-row {
   .page-content {
     padding: 1.25rem 1.25rem calc(var(--app-tabbar-height) + env(safe-area-inset-bottom) + 1.5rem);
   }
-
-  .overview-heading {
-    margin-bottom: 1.25rem;
-  }
 }
 
 @media (max-width: 640px) {
   /* The greeting keeps the row, with adding an account shrunk to an icon beside the avatar. */
   .overview-heading {
     flex-wrap: nowrap;
-    margin-bottom: 1.25rem;
   }
 
   .overview-title {
@@ -2190,7 +2191,6 @@ li.spending-legend-row {
     width: 2.5rem;
     height: 2.5rem;
     padding: 0;
-    border-radius: 50%;
   }
 
   .add-account-button :deep(.p-button-label) {
@@ -2206,7 +2206,6 @@ li.spending-legend-row {
   .recurring-card .transactions-list,
   .recurring-card .candidates-list {
     max-height: none;
-    padding-right: 0;
     overflow: visible;
   }
 
@@ -2229,20 +2228,18 @@ li.spending-legend-row {
     display: none;
   }
 
-  .transaction-row {
-    min-height: 3.5rem;
-  }
-
   .account-select {
     min-width: 0;
     max-width: 12rem;
   }
 
-  .balance-card,
-  .transactions-card,
-  .recurring-card,
-  .spending-card {
-    padding: 1.125rem 1.125rem 1.25rem;
+  /* The button drops under the text, which would otherwise wrap into a narrow column. */
+  .plan-todo {
+    flex-wrap: wrap;
+  }
+
+  .plan-todo .p-button {
+    width: 100%;
   }
 
   .spending-chart {

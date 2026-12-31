@@ -115,7 +115,7 @@ function onOlderRemoved(itemIds: string[]) {
         <section v-else-if="loadError" class="panel prompt" aria-labelledby="load-error-heading">
           <div class="prompt-content">
             <div class="prompt-icon" aria-hidden="true">
-              <CloudOff :size="24" :stroke-width="1.5" />
+              <CloudOff :size="24" :stroke-width="1.75" />
             </div>
             <h2 id="load-error-heading">We couldn’t load your accounts.</h2>
             <p>Check your connection and try again.</p>
@@ -126,7 +126,7 @@ function onOlderRemoved(itemIds: string[]) {
         <section v-else-if="!accounts.length" class="panel prompt" aria-labelledby="empty-heading">
           <div class="prompt-content">
             <div class="prompt-icon" aria-hidden="true">
-              <Landmark :size="24" :stroke-width="1.5" />
+              <Landmark :size="24" :stroke-width="1.75" />
             </div>
             <h2 id="empty-heading">No accounts yet</h2>
             <p>Connect a bank or credit card account through Plaid to see it here.</p>
@@ -172,6 +172,8 @@ function onOlderRemoved(itemIds: string[]) {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+  /* As tall on every page, so the title doesn't move between them. */
+  min-height: var(--app-control-height);
 }
 
 /* Capped so each account's balance and switches stay close to its name; the header spans the page. */
@@ -195,7 +197,7 @@ function onOlderRemoved(itemIds: string[]) {
 .page-title {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.25rem;
 }
 
 .page-loading {
@@ -252,10 +254,9 @@ function onOlderRemoved(itemIds: string[]) {
   }
 
   .add-account-button {
-    width: 2rem;
-    height: 2rem;
+    width: 2.5rem;
+    height: 2.5rem;
     padding: 0;
-    border-radius: 50%;
   }
 
   .add-account-button :deep(.p-button-label) {

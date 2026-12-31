@@ -15,7 +15,7 @@ colors:
   inset: "#f0f0f0"
   inset-hover: "#e7e7e7"
   not-counted-gray: "#cfcfcf"
-  success: "#10a861"
+  success: "#0b7a45"
   danger: "#c91313"
   over-target: "#c0444e"
   danger-surface: "#fff1f0"
@@ -150,7 +150,7 @@ The four bucket colors work as a single categorical set. They come from a valida
 
 ### Tertiary
 Status colors, used only when they mean something:
-- **Success** (`success`): money coming in, such as inflow amounts in transaction lists.
+- **Success** (`success`): money coming in, such as inflow amounts in transaction lists. It is dark enough to read as small text on white.
 - **Over Target** (`over-target`): a plan line or the guilt-free bar that has gone past its target. It's softer than danger on purpose, because going over is worth a look, not an error.
 - **Danger** (`danger`, `danger-surface`, `danger-border`): real errors and destructive actions, such as failed loads and account deletion.
 

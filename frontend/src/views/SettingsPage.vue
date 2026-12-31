@@ -154,11 +154,13 @@ async function deleteAccount() {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+  /* As tall on every page, so the title doesn't move between them. */
+  min-height: var(--app-control-height);
 }
 
 .settings-card {
   width: min(100%, 40rem);
-  padding: 1rem 1.25rem 0.25rem;
+  padding: 1.125rem 1.25rem 0.25rem;
 }
 
 .card-title {
@@ -199,7 +201,6 @@ async function deleteAccount() {
 .legal-links {
   display: flex;
   gap: 1.25rem;
-  padding: 0 0.25rem;
   font-size: var(--text-sm);
 }
 

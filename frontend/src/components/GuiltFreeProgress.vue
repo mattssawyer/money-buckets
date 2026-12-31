@@ -90,9 +90,10 @@ const summary = computed(
 }
 
 .guilt-free-summary {
+  /* The number people open Home for, so it's the largest thing in the card after the ring's. */
   color: var(--app-text);
-  font-size: var(--text-base);
-  font-weight: 600;
+  font-size: var(--text-lg);
+  font-weight: 550;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

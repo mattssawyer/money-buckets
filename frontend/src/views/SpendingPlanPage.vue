@@ -73,7 +73,7 @@ function onSaved(plan: SavedPlan) {
       <section v-else-if="loadError" class="panel plan-prompt" aria-labelledby="plan-error-heading">
         <div class="plan-prompt-content">
           <div class="plan-icon" aria-hidden="true">
-            <CloudOff :size="24" :stroke-width="1.5" />
+            <CloudOff :size="24" :stroke-width="1.75" />
           </div>
           <h2 id="plan-error-heading">We couldn’t load your spending plan.</h2>
           <p>Check your connection and try again.</p>
@@ -92,16 +92,21 @@ function onSaved(plan: SavedPlan) {
       <section v-else class="panel plan-prompt" aria-labelledby="plan-prompt-heading">
         <div class="plan-prompt-content">
           <div class="plan-icon" aria-hidden="true">
-            <Wallet :size="24" :stroke-width="1.5" />
+            <Wallet :size="24" :stroke-width="1.75" />
           </div>
           <h2 id="plan-prompt-heading">Create your spending plan</h2>
           <p>
             Decide how much of your income goes toward fixed costs, investments, and savings. The
             rest is yours to spend guilt-free.
           </p>
-          <Button label="Get started" aria-haspopup="dialog" @click="openDialog('setup')">
-            <template #icon>
-              <ArrowRight :size="16" :stroke-width="1.75" aria-hidden="true" />
+          <Button
+            label="Get started"
+            icon-pos="right"
+            aria-haspopup="dialog"
+            @click="openDialog('setup')"
+          >
+            <template #icon="{ class: iconClass }">
+              <ArrowRight :class="iconClass" :size="16" :stroke-width="1.75" aria-hidden="true" />
             </template>
           </Button>
         </div>
@@ -142,6 +147,8 @@ function onSaved(plan: SavedPlan) {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+  /* As tall on every page, so the title doesn't move between them. */
+  min-height: var(--app-control-height);
 }
 
 .page-actions {

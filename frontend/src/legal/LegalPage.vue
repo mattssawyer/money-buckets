@@ -53,7 +53,7 @@ const logoUrl = `${import.meta.env.BASE_URL}logo.svg`
 
 .legal-brand img {
   display: block;
-  border-radius: 0.4375rem;
+  border-radius: var(--app-radius-chip);
 }
 
 .legal-main {

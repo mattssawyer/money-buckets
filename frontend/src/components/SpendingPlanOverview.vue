@@ -81,12 +81,12 @@ function plannedLines(lines: PlanLineDraft[]) {
       <p class="saved-on">Saved {{ savedOn }}</p>
       <Button label="Start over" severity="secondary" text @click="emit('startOver')">
         <template #icon>
-          <RotateCcw :size="15" :stroke-width="1.75" aria-hidden="true" />
+          <RotateCcw :size="16" :stroke-width="1.75" aria-hidden="true" />
         </template>
       </Button>
       <Button label="Edit plan" severity="secondary" aria-haspopup="dialog" @click="emit('edit')">
         <template #icon>
-          <Pencil :size="15" :stroke-width="1.75" aria-hidden="true" />
+          <Pencil :size="16" :stroke-width="1.75" aria-hidden="true" />
         </template>
       </Button>
     </div>
@@ -191,7 +191,7 @@ function plannedLines(lines: PlanLineDraft[]) {
             >
               <span class="line-name">
                 Miscellaneous buffer ({{ plan.bufferPercent }}%)
-                <Pencil :size="13" :stroke-width="1.75" aria-hidden="true" />
+                <Pencil :size="14" :stroke-width="1.75" aria-hidden="true" />
               </span>
               <span class="line-amount">{{ formatPlanAmount(evaluation.buffer) }}</span>
             </button>
@@ -225,7 +225,7 @@ function plannedLines(lines: PlanLineDraft[]) {
 .summary-panel {
   display: grid;
   gap: 1.25rem;
-  padding: 1.5rem;
+  padding: 1.125rem 1.25rem 1.25rem;
 }
 
 h2 {
@@ -252,7 +252,7 @@ h2 {
 
 .income-missing,
 .income-detail {
-  margin: 0.35rem 0 0;
+  margin: 0.25rem 0 0;
   color: var(--app-text-secondary);
   font-size: var(--text-sm);
 }
@@ -262,7 +262,7 @@ h2 {
   gap: 2px;
   height: 0.75rem;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: calc(var(--app-radius-chip) / 2);
 }
 
 .split-segment {
@@ -282,7 +282,7 @@ h2 {
   display: grid;
   grid-template-columns: auto 1fr;
   column-gap: 0.5rem;
-  row-gap: 0.15rem;
+  row-gap: 0.25rem;
   align-items: center;
 }
 
@@ -312,7 +312,7 @@ h2 {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.15rem 0.5rem;
+  gap: 0 0.5rem;
   color: var(--app-text-secondary);
   font-size: var(--text-xs);
 }
@@ -339,7 +339,7 @@ h2 {
   display: grid;
   align-content: start;
   gap: 0.75rem;
-  padding: 1.25rem;
+  padding: 1.125rem 1.25rem 1.25rem;
 }
 
 .bucket-header {
@@ -373,7 +373,7 @@ h2 {
 
 .item-list {
   gap: 0.25rem;
-  margin: 0.35rem 0 0.15rem 0.75rem;
+  margin: 0.25rem 0 0.25rem 0.75rem;
   padding-left: 0.75rem;
   border-left: 1px solid var(--app-divider);
   color: var(--app-text-secondary);
@@ -398,11 +398,11 @@ h2 {
 }
 
 .paycheck-tag {
-  margin-left: 0.35rem;
-  padding: 0.05rem 0.4rem;
+  margin-left: 0.25rem;
+  padding: 0.125rem 0.375rem;
   color: var(--app-text-secondary);
   background: var(--app-inset);
-  border-radius: 999px;
+  border-radius: calc(var(--app-radius-chip) / 2);
   font-size: var(--text-2xs);
   white-space: nowrap;
 }
@@ -426,7 +426,7 @@ h2 {
 .buffer-button .line-name {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.25rem;
 }
 
 .buffer-button:hover,
@@ -441,11 +441,6 @@ h2 {
 }
 
 @media (max-width: 640px) {
-  .summary-panel,
-  .bucket-card {
-    padding: 1.25rem;
-  }
-
   /* Two by two, so the bucket cards start nearer the top. */
   .legend {
     grid-template-columns: repeat(2, minmax(0, 1fr));

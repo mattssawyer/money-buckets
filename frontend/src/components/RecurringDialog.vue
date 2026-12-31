@@ -244,6 +244,7 @@ function meta(stream: RecurringStream) {
     block-scroll
     :draggable="false"
     class="app-sheet"
+    aria-labelledby="recurring-dialog-title"
     :style="{ width: 'min(40rem, calc(100vw - 2rem))', height: '88dvh', maxHeight: '92dvh' }"
     :breakpoints="{ '640px': '100vw' }"
     :pt="{
@@ -255,7 +256,7 @@ function meta(stream: RecurringStream) {
     <template #header>
       <div class="dialog-heading">
         <!-- Opening focuses the title rather than ringing the close button. -->
-        <h2 class="dialog-title" tabindex="-1" autofocus>Recurring</h2>
+        <h2 id="recurring-dialog-title" class="dialog-title" tabindex="-1" autofocus>Recurring</h2>
         <p v-if="accountLabel" class="dialog-subtitle">{{ accountLabel }}</p>
       </div>
     </template>
@@ -308,7 +309,11 @@ function meta(stream: RecurringStream) {
             class="row"
             :class="{ 'row-suggested': row.status === 'SUGGESTED' }"
           >
-            <PayeeIcon class="logo" :category="row.category" />
+            <PayeeIcon
+              class="logo"
+              :category="row.category"
+              :category-detailed="row.category_detailed"
+            />
             <span class="details">
               <button type="button" class="name" aria-haspopup="dialog" @click="edit(row)">
                 {{ recurringLabel(row) }}
@@ -368,7 +373,7 @@ function meta(stream: RecurringStream) {
                 size="small"
                 severity="secondary"
                 outlined
-                :aria-label="`${recurringLabel(row)} doesn’t repeat`"
+                :aria-label="`Not recurring: ${recurringLabel(row)}`"
                 @click="answer(row, false)"
               />
             </span>
@@ -425,13 +430,14 @@ function meta(stream: RecurringStream) {
   flex: 1;
   align-items: center;
   justify-content: center;
-  gap: 0.4rem;
+  gap: 0.5rem;
   min-width: 0;
-  padding: 0.4rem 0.5rem;
+  padding: 0.375rem 0.5rem;
   color: var(--app-text-secondary);
   background: transparent;
   border: 0;
-  border-radius: var(--app-radius-chip);
+  /* Inside the control by its padding, so its corners are that much tighter. */
+  border-radius: calc(var(--app-radius-control) - 0.1875rem);
   font: inherit;
   font-size: var(--text-sm);
   font-weight: 500;
@@ -463,8 +469,9 @@ function meta(stream: RecurringStream) {
   flex: 1;
   min-height: 0;
   margin-top: 0.5rem;
-  /* Room for the scrollbar up front, so amounts don't shift when a list starts scrolling. */
-  padding-right: 0.25rem;
+  /* The scrollbar sits in the dialog's padding, with room for it up front so amounts don't shift. */
+  margin-right: -1rem;
+  padding-right: 1rem;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -604,8 +611,6 @@ function meta(stream: RecurringStream) {
 
   .row {
     gap: 0.75rem;
-    min-height: 3.75rem;
-    padding: 0.625rem 0;
   }
 
   .answers {

@@ -168,7 +168,7 @@ function isOwed(account: PlaidAccount) {
 }
 
 .account-group {
-  padding: 1rem 1.25rem 0.25rem;
+  padding: 1.125rem 1.25rem 0.25rem;
 }
 
 .account-table {

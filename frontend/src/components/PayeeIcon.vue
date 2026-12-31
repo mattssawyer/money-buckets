@@ -6,16 +6,29 @@ import {
   Building2,
   Car,
   Clapperboard,
+  Coffee,
+  CreditCard,
+  Droplet,
+  Dumbbell,
+  Fuel,
   Hammer,
   House,
   Landmark,
+  Music,
+  Pill,
   Plane,
   Receipt,
   Scissors,
   ShoppingBag,
+  ShoppingCart,
+  Smartphone,
   Stethoscope,
+  TrainFront,
+  Trash2,
   Utensils,
+  Wifi,
   Wrench,
+  Zap,
 } from '@lucide/vue'
 
 /** Plaid's primary categories, each drawn as what the money went on. */
@@ -38,6 +51,23 @@ const CATEGORY_ICONS: Record<string, Component> = {
   TRAVEL: Plane,
 }
 
+/** Detailed categories whose primary icon says too little, like a house on a phone bill. */
+const DETAILED_ICONS: Record<string, Component> = {
+  ENTERTAINMENT_MUSIC_AND_AUDIO: Music,
+  FOOD_AND_DRINK_COFFEE: Coffee,
+  FOOD_AND_DRINK_GROCERIES: ShoppingCart,
+  LOAN_PAYMENTS_CREDIT_CARD_PAYMENT: CreditCard,
+  MEDICAL_PHARMACIES_AND_SUPPLEMENTS: Pill,
+  PERSONAL_CARE_GYMS_AND_FITNESS_CENTERS: Dumbbell,
+  RENT_AND_UTILITIES_GAS_AND_ELECTRICITY: Zap,
+  RENT_AND_UTILITIES_INTERNET_AND_CABLE: Wifi,
+  RENT_AND_UTILITIES_SEWAGE_AND_WASTE_MANAGEMENT: Trash2,
+  RENT_AND_UTILITIES_TELEPHONE: Smartphone,
+  RENT_AND_UTILITIES_WATER: Droplet,
+  TRANSPORTATION_GAS: Fuel,
+  TRANSPORTATION_PUBLIC_TRANSIT: TrainFront,
+}
+
 /**
  * A payee's logo, or when Plaid has none (or it fails to load), an icon for the payee's
  * category. Sized by the parent through width and height.
@@ -45,6 +75,8 @@ const CATEGORY_ICONS: Record<string, Component> = {
 const props = defineProps<{
   logoUrl?: string | null
   category?: string | null
+  /** Plaid's detailed category; null once the user corrects the payee's category. */
+  categoryDetailed?: string | null
 }>()
 
 const failed = ref(false)
@@ -53,7 +85,12 @@ watch(
   () => (failed.value = false),
 )
 
-const icon = computed(() => (props.category && CATEGORY_ICONS[props.category]) || Receipt)
+const icon = computed(
+  () =>
+    (props.categoryDetailed && DETAILED_ICONS[props.categoryDetailed]) ||
+    (props.category && CATEGORY_ICONS[props.category]) ||
+    Receipt,
+)
 </script>
 
 <template>

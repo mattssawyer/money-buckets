@@ -110,6 +110,7 @@ function formatDay(date: string) {
     block-scroll
     :draggable="false"
     class="app-sheet"
+    aria-labelledby="transactions-dialog-title"
     :style="{ width: 'min(64rem, calc(100vw - 2rem))', height: '88dvh', maxHeight: '92dvh' }"
     :breakpoints="{ '640px': '100vw' }"
     :pt="{
@@ -121,7 +122,9 @@ function formatDay(date: string) {
     <template #header>
       <div class="dialog-heading">
         <!-- Opening focuses the title rather than ringing the close button. -->
-        <h2 class="dialog-title" tabindex="-1" autofocus>Transactions</h2>
+        <h2 id="transactions-dialog-title" class="dialog-title" tabindex="-1" autofocus>
+          Transactions
+        </h2>
         <p v-if="accountLabel || total" class="dialog-subtitle">
           <template v-if="accountLabel">{{ accountLabel }}</template>
           <template v-if="accountLabel && total"> · </template>
@@ -170,7 +173,11 @@ function formatDay(date: string) {
       <Column v-if="compact" class="compact-column">
         <template #body="{ data }: { data: PlaidTransaction }">
           <button type="button" class="compact-row" aria-haspopup="dialog" @click="edit(data)">
-            <PayeeIcon :logo-url="data.logo_url" :category="data.category" />
+            <PayeeIcon
+              :logo-url="data.logo_url"
+              :category="data.category"
+              :category-detailed="data.category_detailed"
+            />
             <span class="compact-details">
               <span class="compact-name">
                 <span class="name">{{ transactionLabel(data) }}</span>
@@ -204,7 +211,12 @@ function formatDay(date: string) {
       <Column v-if="!compact" header="Description">
         <template #body="{ data }: { data: PlaidTransaction }">
           <span class="description">
-            <PayeeIcon class="logo" :logo-url="data.logo_url" :category="data.category" />
+            <PayeeIcon
+              class="logo"
+              :logo-url="data.logo_url"
+              :category="data.category"
+              :category-detailed="data.category_detailed"
+            />
             <button
               type="button"
               class="name name-button"
@@ -295,6 +307,20 @@ function formatDay(date: string) {
   font-size: var(--text-base);
 }
 
+/* The table's text starts and ends with the dialog's title and close button. */
+.transactions-table:not(.transactions-compact) :deep(:is(th, td):first-child) {
+  padding-left: 0;
+}
+
+.transactions-table:not(.transactions-compact) :deep(:is(th, td):last-child) {
+  padding-right: 0;
+}
+
+/* The table ends the dialog, so nothing below needs separating. */
+.transactions-table :deep(.p-datatable-paginator-bottom) {
+  border-bottom: 0;
+}
+
 .transactions-table :deep(.date-column) {
   white-space: nowrap;
 }
@@ -357,7 +383,7 @@ function formatDay(date: string) {
   font-size: var(--text-2xs);
   font-weight: 500;
   background: var(--app-inset);
-  border-radius: var(--app-radius-chip);
+  border-radius: calc(var(--app-radius-chip) / 2);
 }
 
 .secondary {

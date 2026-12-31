@@ -16,7 +16,7 @@
   --app-text-subdued: #9e9e9e;
   --app-text-inverse: #ffffff;
 
-  --app-success: #10a861;
+  --app-success: #0b7a45;
   --app-danger: #c91313;
   /* A plan over its target is worth a look, not an error, so it's a softer red than danger. */
   --app-over-target: #c0444e;
@@ -224,6 +224,16 @@ h1 {
   .p-dialog.app-sheet .p-dialog-content {
     padding: 0 1.25rem env(safe-area-inset-bottom);
   }
+}
+
+/* The close button has no edge of its own, so its X lines up with the content's right edge. */
+.p-dialog .p-dialog-header-actions {
+  margin-right: -0.75rem;
+}
+
+/* That puts it near the dialog's edge, so its focus ring goes inside, where nothing cuts it off. */
+.p-dialog .p-dialog-header-actions .p-button:focus-visible {
+  outline-offset: -2px;
 }
 
 /*

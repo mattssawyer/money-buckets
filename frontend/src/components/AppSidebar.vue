@@ -51,14 +51,14 @@ const items = [
   height: 2.25rem;
   margin: 0 auto 0.75rem;
   place-items: center;
-  border-radius: var(--app-radius-control);
+  border-radius: var(--app-radius-chip);
 }
 
 .rail-brand img {
   display: block;
   width: 2.25rem;
   height: 2.25rem;
-  border-radius: 0.5625rem;
+  border-radius: var(--app-radius-chip);
 }
 
 .rail-items {

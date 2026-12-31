@@ -30,12 +30,25 @@ const visible = defineModel<boolean>('visible', { required: true })
     :header="header"
     :draggable="false"
     class="app-sheet"
+    aria-labelledby="plan-dialog-title"
     :style="{ width: 'min(76rem, calc(100vw - 2rem))', height: '88dvh', maxHeight: '92dvh' }"
     :breakpoints="{ '640px': '100vw' }"
     :pt="{
       content: { style: { display: 'flex', flex: '1', minHeight: '0', padding: '0' } },
     }"
   >
+    <template #header>
+      <!-- Opening focuses the title, unless it opens on the buffer's percent. -->
+      <h2
+        id="plan-dialog-title"
+        class="p-dialog-title dialog-title"
+        tabindex="-1"
+        :autofocus="!focusBuffer"
+      >
+        {{ header }}
+      </h2>
+    </template>
+
     <!-- A new plan and an edit each start fresh rather than carrying over the other's changes. -->
     <SpendingPlanSetup
       :key="saved ? 'edit' : 'setup'"
@@ -46,3 +59,13 @@ const visible = defineModel<boolean>('visible', { required: true })
     />
   </Dialog>
 </template>
+
+<style scoped>
+.dialog-title {
+  margin: 0;
+}
+
+.dialog-title:focus {
+  outline: none;
+}
+</style>

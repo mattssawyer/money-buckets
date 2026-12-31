@@ -603,8 +603,8 @@ function amountValue(amount: number | null) {
               >
                 {{ showUnplaced ? 'Hide' : 'Place' }}
                 <ChevronDown
-                  :size="15"
-                  :stroke-width="2"
+                  :size="16"
+                  :stroke-width="1.75"
                   class="note-chevron"
                   :class="{ 'note-chevron-open': showUnplaced }"
                   aria-hidden="true"
@@ -647,7 +647,7 @@ function amountValue(amount: number | null) {
                     :aria-label="`Skip ${bill.plan_item.name}`"
                     @click="skipBill(bill)"
                   >
-                    <X :size="15" :stroke-width="2" aria-hidden="true" />
+                    <X :size="16" :stroke-width="1.75" aria-hidden="true" />
                   </button>
                 </div>
               </TransitionGroup>
@@ -666,7 +666,7 @@ function amountValue(amount: number | null) {
               @click="openRecurring('possible')"
             >
               Review
-              <ChevronRight :size="15" :stroke-width="2" aria-hidden="true" />
+              <ChevronRight :size="16" :stroke-width="1.75" aria-hidden="true" />
             </button>
           </p>
         </div>
@@ -746,7 +746,7 @@ function amountValue(amount: number | null) {
                   :aria-label="`Show ${breakdownLabel(bucket, row)}`"
                   @click="toggleBreakdown(row.id)"
                 >
-                  <ChevronRight :size="15" :stroke-width="1.75" aria-hidden="true" />
+                  <ChevronRight :size="16" :stroke-width="1.75" aria-hidden="true" />
                 </button>
                 <input
                   class="name-input"
@@ -860,7 +860,7 @@ function amountValue(amount: number | null) {
                     :aria-label="`Remove ${item.name || 'item'}`"
                     @click="removeItem(row, item.id)"
                   >
-                    <CircleMinus :size="15" :stroke-width="1.75" aria-hidden="true" />
+                    <CircleMinus :size="16" :stroke-width="1.75" aria-hidden="true" />
                   </button>
                   <input
                     class="name-input"
@@ -887,14 +887,14 @@ function amountValue(amount: number | null) {
                   :disabled="loadingDefaults"
                   @click="addItem(row)"
                 >
-                  <Plus :size="13" :stroke-width="1.75" aria-hidden="true" />
+                  <Plus :size="16" :stroke-width="1.75" aria-hidden="true" />
                   Add an item
                 </button>
               </div>
             </div>
 
             <button type="button" class="add-cost add-line hit-area" @click="addLine(bucket.id)">
-              <Plus :size="14" :stroke-width="1.75" aria-hidden="true" />
+              <Plus :size="16" :stroke-width="1.75" aria-hidden="true" />
               {{ bucket.addLabel }}
             </button>
 
@@ -999,7 +999,7 @@ function amountValue(amount: number | null) {
           @click="openRecurring('recurring')"
         >
           <template #icon>
-            <Repeat :size="15" :stroke-width="1.75" aria-hidden="true" />
+            <Repeat :size="16" :stroke-width="1.75" aria-hidden="true" />
           </template>
         </Button>
         <button
@@ -1043,7 +1043,8 @@ function amountValue(amount: number | null) {
   align-items: center;
   justify-content: flex-end;
   gap: 1rem;
-  padding: 0.875rem 2.25rem;
+  /* In line with the dialog's title and close button, like the form above it. */
+  padding: 0.75rem 1.25rem;
   border-top: 1px solid var(--app-divider);
 }
 
@@ -1097,7 +1098,7 @@ function amountValue(amount: number | null) {
 
 .plan-form {
   display: grid;
-  --section-gap: 2.25rem;
+  --section-gap: 2rem;
 
   /* One column no wider than the form, so inputs shrink to fit rather than push past it. */
   grid-template-columns: minmax(0, 1fr);
@@ -1106,7 +1107,7 @@ function amountValue(amount: number | null) {
   gap: var(--section-gap);
   min-width: 0;
   min-height: 0;
-  padding: 1.5rem 2.25rem 2rem;
+  padding: 1.5rem 1.25rem;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -1128,7 +1129,7 @@ function amountValue(amount: number | null) {
   justify-content: space-between;
   gap: 1rem;
   margin: 0;
-  padding: 0.625rem 0.875rem;
+  padding: 0.75rem 1rem;
   color: var(--app-text-secondary);
   font-size: var(--text-base);
 }
@@ -1164,7 +1165,7 @@ function amountValue(amount: number | null) {
 
 /* The payments to place open under the row that counts them, on a faint background. */
 .unplaced {
-  padding: 0.25rem 0.875rem;
+  padding: 0.25rem 1rem;
   background: var(--app-canvas);
 }
 
@@ -1209,11 +1210,11 @@ function amountValue(amount: number | null) {
   flex: none;
   width: 9.5rem;
   appearance: none;
-  padding: 0.3rem 1.6rem 0.3rem 0.55rem;
+  padding: 0.375rem 1.75rem 0.375rem 0.625rem;
   color: var(--app-text);
   background-color: var(--app-surface);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23666666' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-position: right 0.35rem center;
+  background-position: right 0.5rem center;
   background-repeat: no-repeat;
   border: 1px solid var(--app-control-border);
   border-radius: var(--app-radius-chip);
@@ -1282,7 +1283,7 @@ function amountValue(amount: number | null) {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.35rem;
+  gap: 0.25rem;
   max-width: calc(34rem + var(--step-gutter));
   padding-left: var(--step-gutter);
   counter-increment: plan-step;
@@ -1291,7 +1292,8 @@ function amountValue(amount: number | null) {
 .plan-block::before {
   content: counter(plan-step);
   position: absolute;
-  top: -0.1rem;
+  /* Centred on the heading's one line of text. */
+  top: calc((1.3rem - var(--step-size)) / 2);
   left: 0;
   display: grid;
   width: var(--step-size);
@@ -1310,7 +1312,7 @@ function amountValue(amount: number | null) {
   position: absolute;
   top: calc(var(--step-size) + 0.25rem);
   /* Reach past the gap between sections to just above the next bubble. */
-  bottom: calc(0.35rem - var(--section-gap));
+  bottom: calc(0.5rem - var(--section-gap));
   left: calc(var(--step-size) / 2 - 1px);
   width: 2px;
   background: var(--app-inset);
@@ -1367,7 +1369,9 @@ h2 {
 }
 
 .name-input {
-  padding: 0.35rem 0;
+  padding: 0.375rem 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   background: transparent;
   border: 0;
   border-bottom: 1px solid transparent;
@@ -1392,9 +1396,9 @@ h2 {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 0.15rem;
+  gap: 0.25rem;
   width: 6.5rem;
-  padding: 0.35rem 0;
+  padding: 0.375rem 0;
   border-bottom: 1px solid var(--app-divider);
 }
 
@@ -1418,16 +1422,20 @@ h2 {
   flex: none;
   width: 1.5rem;
   height: 1.5rem;
-  margin-left: -0.2rem;
+  /* Pulled back so the icon, not its button, starts at the section's left edge. */
+  margin-left: -0.25rem;
   place-items: center;
-  color: var(--app-danger);
+  color: var(--app-text-secondary);
   background: transparent;
   border: 0;
   border-radius: 50%;
   cursor: pointer;
 }
 
-.row-remove:hover {
+/* One on every line, so it stays quiet until it's pointed at. */
+.row-remove:hover,
+.row-remove:focus-visible {
+  color: var(--app-danger);
   background: var(--app-danger-surface);
 }
 
@@ -1461,10 +1469,10 @@ h2 {
 .item-count {
   flex: none;
   min-width: 1.25rem;
-  padding: 0 0.35rem;
+  padding: 0 0.25rem;
   color: var(--app-text-secondary);
   background: var(--app-inset);
-  border-radius: 999px;
+  border-radius: calc(var(--app-radius-chip) / 2);
   font-size: var(--text-2xs);
   font-weight: 500;
   line-height: 1.25rem;
@@ -1500,7 +1508,8 @@ h2 {
 
 .breakdown {
   display: grid;
-  margin: 0 0 0.35rem 3.3rem;
+  /* The line drops from the chevron that opened it. */
+  margin: 0 0 0.5rem 2.5rem;
   padding-left: 0.75rem;
   border-left: 1px solid var(--app-divider);
 }
@@ -1515,17 +1524,15 @@ h2 {
 }
 
 .add-item {
-  margin: 0.1rem 0 0 1.3rem;
   font-size: var(--text-sm);
 }
 
 .add-cost {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.5rem;
   width: fit-content;
-  margin: 0.15rem 0 0 1.3rem;
-  padding: 0.25rem 0;
+  padding: 0.375rem 0;
   color: var(--app-text-secondary);
   background: transparent;
   border: 0;
@@ -1542,28 +1549,28 @@ h2 {
 }
 
 .buffer-row {
-  margin-top: 0.35rem;
-  padding-top: 0.35rem;
+  margin-top: 0.25rem;
+  padding-top: 0.25rem;
   border-top: 1px dashed var(--app-divider);
 }
 
 .buffer-label {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.25rem;
 }
 
-/* A pill like the line badges, shaded so it reads as the one setting to adjust. */
+/* The same shape as a share field, shaded so it reads as the one setting to adjust. */
 .percent-field {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 0.1rem;
+  gap: 0.125rem;
   width: 4rem;
-  padding: 0.2rem 0.6rem;
+  padding: 0.25rem 0.5rem;
   background: var(--app-inset);
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--app-radius-chip);
   font-size: var(--text-base);
   font-weight: 500;
 }
@@ -1573,16 +1580,17 @@ h2 {
   flex: none;
   padding: 0.125rem;
   background: var(--app-inset);
-  border-radius: 999px;
+  border-radius: var(--app-radius-chip);
 }
 
 .unit-switch button {
   min-width: 1.5rem;
-  padding: 0.05rem 0.4rem;
+  padding: 0 0.375rem;
   color: var(--app-text-secondary);
   background: transparent;
   border: 0;
-  border-radius: 999px;
+  /* Inside the control by its padding, so its corners are that much tighter. */
+  border-radius: calc(var(--app-radius-chip) - 0.125rem);
   font: inherit;
   font-size: var(--text-xs);
   font-weight: 500;
@@ -1631,7 +1639,7 @@ h2 {
 }
 
 .total-row {
-  margin-top: 0.15rem;
+  margin-top: 0.25rem;
   border-top: 1px solid var(--app-divider);
 }
 
@@ -1639,12 +1647,14 @@ h2 {
   display: flex;
   flex: none;
   align-items: baseline;
-  gap: 0.6rem;
+  gap: 0.5rem;
   font-weight: 550;
   font-variant-numeric: tabular-nums;
 }
 
 .total-share {
+  /* Before the amount, so totals end where the amounts above them do. */
+  order: -1;
   color: var(--app-text-secondary);
   font-size: var(--text-xs);
   font-weight: 500;
@@ -1670,7 +1680,7 @@ h2 {
   transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: 0.5rem;
   color: var(--app-text-secondary);
   font-size: var(--text-xs);
   white-space: nowrap;
@@ -1699,7 +1709,7 @@ h2 {
   .paycheck-toggle {
     position: static;
     flex-basis: 100%;
-    margin: -0.4rem 0 0.2rem 3.25rem;
+    margin: -0.25rem 0 0.25rem 3.5rem;
     transform: none;
   }
 }
@@ -1715,7 +1725,7 @@ h2 {
 }
 
 .guilt-free-empty {
-  padding: 0.35rem 0;
+  padding: 0.25rem 0;
 }
 
 .evaluation-error {
@@ -1768,19 +1778,14 @@ h2 {
 }
 
 @media (max-width: 900px) {
-  .plan-footer {
-    padding-inline: 1.5rem;
-  }
-
   .plan-form {
-    padding: 1.25rem 1.5rem 1.5rem;
+    padding-top: 1.25rem;
   }
 }
 
 @media (max-width: 640px) {
   .plan-footer {
     gap: 0.75rem;
-    padding-inline: 1.25rem;
   }
 
   .footer-actions {
@@ -1798,21 +1803,13 @@ h2 {
   }
 
   .plan-block {
-    --step-gutter: 2.1rem;
-  }
-
-  .plan-form {
-    padding: 1.15rem 1.25rem 1.5rem;
+    --step-gutter: 2rem;
   }
 
   .block-heading {
     flex-direction: column;
     align-items: flex-start;
-    gap: 0.2rem;
-  }
-
-  .add-cost {
-    margin-left: 0;
+    gap: 0.25rem;
   }
 
   .breakdown {

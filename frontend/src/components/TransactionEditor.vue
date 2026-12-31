@@ -162,11 +162,15 @@ function formatDate(date: string) {
     modal
     dismissable-mask
     :draggable="false"
+    aria-labelledby="transaction-editor-title"
     :style="{ width: 'min(26rem, calc(100vw - 2rem))' }"
   >
     <template #header>
       <div v-if="transaction" class="editor-heading">
-        <h2 class="editor-title">{{ name }}</h2>
+        <!-- Opening focuses the title rather than ringing the close button. -->
+        <h2 id="transaction-editor-title" class="editor-title" tabindex="-1" autofocus>
+          {{ name }}
+        </h2>
         <p class="editor-subtitle">
           {{ formatDate(transaction.date) }} · {{ formatTransactionAmount(transaction) }}
         </p>
@@ -319,6 +323,10 @@ function formatDate(date: string) {
   white-space: nowrap;
 }
 
+.editor-title:focus {
+  outline: none;
+}
+
 .editor-subtitle {
   margin: 0;
   color: var(--app-text-secondary);
@@ -350,7 +358,7 @@ function formatDate(date: string) {
 
 .field {
   display: grid;
-  gap: 0.3rem;
+  gap: 0.25rem;
 }
 
 .field-label {
@@ -362,11 +370,11 @@ function formatDate(date: string) {
 .field-select {
   width: 100%;
   appearance: none;
-  padding: 0.45rem 1.75rem 0.45rem 0.625rem;
+  padding: 0.5rem 1.75rem 0.5rem 0.625rem;
   color: var(--app-text);
   background-color: var(--app-surface);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23666666' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-position: right 0.45rem center;
+  background-position: right 0.5rem center;
   background-repeat: no-repeat;
   border: 1px solid var(--app-control-border);
   border-radius: var(--app-radius-chip);
@@ -403,6 +411,12 @@ function formatDate(date: string) {
   font-size: var(--text-sm);
   color: var(--app-text-secondary);
 }
+
+.counting-option input {
+  margin: 0.125rem 0 0;
+  accent-color: var(--app-text);
+}
+
 @media (max-width: 900px), (pointer: coarse) {
   .field-select {
     min-height: var(--app-touch-target);
@@ -412,6 +426,10 @@ function formatDate(date: string) {
   .counting-option {
     align-items: center;
     min-height: var(--app-touch-target);
+  }
+
+  .counting-option input {
+    margin: 0;
   }
 }
 </style>

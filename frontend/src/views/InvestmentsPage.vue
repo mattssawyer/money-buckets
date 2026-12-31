@@ -373,7 +373,7 @@ function changeClass(change: Change) {
       <section v-else-if="loadError" class="panel prompt" aria-labelledby="load-error-heading">
         <div class="prompt-content">
           <div class="prompt-icon" aria-hidden="true">
-            <CloudOff :size="24" :stroke-width="1.5" />
+            <CloudOff :size="24" :stroke-width="1.75" />
           </div>
           <h2 id="load-error-heading">We couldn’t load your investments.</h2>
           <p>Check your connection and try again.</p>
@@ -384,7 +384,7 @@ function changeClass(change: Change) {
       <section v-else-if="!items.length" class="panel prompt" aria-labelledby="empty-heading">
         <div class="prompt-content">
           <div class="prompt-icon" aria-hidden="true">
-            <TrendingUp :size="24" :stroke-width="1.5" />
+            <TrendingUp :size="24" :stroke-width="1.75" />
           </div>
           <h2 id="empty-heading">Track your investments</h2>
           <p>
@@ -626,6 +626,8 @@ function changeClass(change: Change) {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+  /* As tall on every page, so the title doesn't move between them. */
+  min-height: var(--app-control-height);
 }
 
 .heading-actions {
@@ -713,7 +715,8 @@ function changeClass(change: Change) {
   font-weight: 500;
   background: transparent;
   border: 0;
-  border-radius: var(--app-radius-chip);
+  /* Inside the control by its padding, so its corners are that much tighter. */
+  border-radius: calc(var(--app-radius-control) - 0.1875rem);
   cursor: pointer;
 }
 
@@ -730,7 +733,7 @@ function changeClass(change: Change) {
 .net-worth {
   display: grid;
   gap: 1.25rem;
-  padding: 1.25rem 1.5rem 1.5rem;
+  padding: 1.125rem 1.25rem 1.25rem;
 }
 
 .refreshing {
@@ -829,14 +832,16 @@ function changeClass(change: Change) {
 
 .accounts-section {
   display: grid;
-  gap: 0.75rem;
+  gap: 0.5rem;
+  /* Further from the group above than from its own cards. */
+  margin-top: 0.25rem;
 }
 
 .account-grid {
   display: grid;
   /* Fit, not fill: a short section's cards widen to fill the row instead of leaving empty slots. */
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
-  gap: 1.25rem;
+  gap: 1rem;
 }
 
 .account-card {
@@ -872,11 +877,11 @@ function changeClass(change: Change) {
 
 .account-leave-out {
   position: absolute;
-  top: 0.3rem;
-  right: 0.3rem;
+  top: 0.125rem;
+  right: 0.125rem;
   display: grid;
-  width: 1.4rem;
-  height: 1.4rem;
+  width: 1.25rem;
+  height: 1.25rem;
   place-items: center;
   color: var(--app-text-secondary);
   background: transparent;
@@ -958,8 +963,6 @@ function changeClass(change: Change) {
 }
 
 .account-card-heading {
-  /* Clear of the corner button. */
-  padding-right: 0.75rem;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -1011,18 +1014,13 @@ function changeClass(change: Change) {
   }
 
   .link-button {
-    width: 2rem;
-    height: 2rem;
+    width: 2.5rem;
+    height: 2.5rem;
     padding: 0;
-    border-radius: 50%;
   }
 
   .link-button :deep(.p-button-label) {
     display: none;
-  }
-
-  .net-worth {
-    padding: 1.125rem 1rem 1.25rem;
   }
 
   .prompt {
