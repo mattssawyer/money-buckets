@@ -29,7 +29,11 @@ vi.mock('../../api/SpendingPlanService', () => ({
 }))
 vi.mock('../TransactionsDialog.vue', () => ({
   __esModule: true,
-  default: { name: 'TransactionsDialog', props: ['visible'], template: '<div />' },
+  default: {
+    name: 'TransactionsDialog',
+    props: ['visible', 'type', 'accountId', 'accountLabel'],
+    template: '<div />',
+  },
 }))
 vi.mock('../RecurringDialog.vue', () => ({
   __esModule: true,
@@ -149,6 +153,36 @@ describe('MainMenu', () => {
     const wrapper = await mountMenu()
 
     expect(rows(wrapper, '#menu-accounts')).toEqual(['Checking$625', 'Euros', 'All accounts'])
+  })
+
+  it('opens a bucket’s or an account’s transactions, and everything from Transactions', async () => {
+    const wrapper = await mountMenu()
+    const opened = async (row: string) => {
+      await wrapper
+        .findAll('button.menu-row')
+        .find((button) => button.text().startsWith(row))!
+        .trigger('click')
+      await vi.dynamicImportSettled()
+      await flushPromises()
+      return wrapper.getComponent({ name: 'TransactionsDialog' }).props()
+    }
+
+    expect(await opened('Guilt-free')).toMatchObject({
+      visible: true,
+      type: 'GUILT_FREE',
+      accountId: undefined,
+      accountLabel: 'All tracked accounts',
+    })
+    expect(await opened('Checking')).toMatchObject({
+      type: undefined,
+      accountId: 'checking',
+      accountLabel: 'Checking ••1234',
+    })
+    expect(await opened('Transactions')).toMatchObject({
+      type: undefined,
+      accountId: undefined,
+      accountLabel: 'All tracked accounts',
+    })
   })
 
   it('counts what’s waiting to be confirmed, and opens recurring on it', async () => {
