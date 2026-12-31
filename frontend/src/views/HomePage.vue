@@ -45,6 +45,7 @@ import {
   type RecurringCandidate,
   type RecurringStream,
   type SpendingByBucket,
+  type TransactionType,
 } from '../api/PlaidService'
 import {
   getGuiltFreeLeft,
@@ -110,6 +111,7 @@ const spendingError = ref('')
 const itemIds = ref<string[]>([])
 const transactions = ref<PlaidTransaction[]>([])
 const allTransactionsVisible = ref(false)
+const listedType = ref<TransactionType>()
 const allRecurringVisible = ref(false)
 const recurringStartTab = ref<'recurring' | 'possible'>('recurring')
 // The transaction whose payee the user is correcting or saying repeats.
@@ -312,6 +314,8 @@ const EMPTY_BUCKETS = (['FIXED_COSTS', 'GUILT_FREE', 'SAVINGS', 'INVESTMENTS'] a
 )
 // The bucket pointed at in the ring or its legend; the ring's centre shows it meanwhile.
 const pointedBucket = ref<string | null>(null)
+const POINTER_SETTLES_MS = 120
+let pointing: ReturnType<typeof setTimeout> | undefined
 const pointedEntry = computed(() =>
   spendingLegend.value.find((entry) => entry.key === pointedBucket.value),
 )
@@ -328,12 +332,19 @@ onDeactivated(closePlaidLink)
 onUnmounted(() => {
   disposed = true
   clearTimeout(unsortedRecheck)
+  clearTimeout(pointing)
   closePlaidLink()
 })
 
-/** Only a mouse can point without pressing; a tap on a bucket opens it instead. */
-function pointAtBucket(event: PointerEvent, key: string | null) {
-  if (event.pointerType !== 'touch') pointedBucket.value = key
+/**
+ * Shows a bucket in the ring's centre, or the total again, once the pointer has settled. Passing
+ * over the ring, or from one bucket to the next, would otherwise flash a figure for each.
+ */
+function pointAtBucket(key: string | null) {
+  clearTimeout(pointing)
+  if (key !== pointedBucket.value) {
+    pointing = setTimeout(() => (pointedBucket.value = key), POINTER_SETTLES_MS)
+  }
 }
 
 function edit(transaction: PlaidTransaction) {
@@ -346,6 +357,8 @@ const listsOnActivity = useMediaQuery(NARROW_QUERY)
 const router = useRouter()
 
 function openTransactions() {
+  // View all means every transaction, whatever was picked in the dialog last time.
+  listedType.value = undefined
   if (!listsOnActivity.value) allTransactionsVisible.value = true
   else void router.push({ name: 'activity', query: { show: 'transactions' } })
 }
@@ -1186,18 +1199,22 @@ async function openPlaidLink() {
                     :slices="spendingLegend"
                     :label="`Spending by bucket for ${spendingPeriodName}`"
                     :active="pointedBucket"
-                    @point="pointedBucket = $event"
+                    @point="pointAtBucket"
                   >
-                    <span class="spending-total-amount">{{
-                      formatWholeDollars(pointedEntry ? pointedEntry.amount : spendingTotal)
-                    }}</span>
-                    <span class="spending-total-label">{{
-                      pointedEntry
-                        ? pointedEntry.label
-                        : spendingPeriod === 'THIS_MONTH'
-                          ? 'out this month'
-                          : `out in ${spendingPeriodName}`
-                    }}</span>
+                    <Transition name="ring-figure" mode="out-in">
+                      <div :key="pointedEntry?.key ?? 'total'" class="ring-figure">
+                        <span class="spending-total-amount">{{
+                          formatWholeDollars(pointedEntry ? pointedEntry.amount : spendingTotal)
+                        }}</span>
+                        <span class="spending-total-label">{{
+                          pointedEntry
+                            ? pointedEntry.label
+                            : spendingPeriod === 'THIS_MONTH'
+                              ? 'out this month'
+                              : `out in ${spendingPeriodName}`
+                        }}</span>
+                      </div>
+                    </Transition>
                   </SpendingRing>
                 </div>
                 <ul v-if="spendingEmpty" class="spending-legend">
@@ -1243,8 +1260,8 @@ async function openPlaidLink() {
                       :aria-expanded="isOpen(entry)"
                       :aria-controls="`spending-row-${entry.key}`"
                       @click="toggle(entry)"
-                      @pointerenter="pointAtBucket($event, entry.key)"
-                      @pointerleave="pointedBucket = null"
+                      @pointerenter="$event.pointerType !== 'touch' && pointAtBucket(entry.key)"
+                      @pointerleave="pointAtBucket(null)"
                     >
                       <span
                         class="spending-swatch"
@@ -1582,6 +1599,7 @@ async function openPlaidLink() {
     </div>
     <TransactionsDialog
       v-model:visible="allTransactionsVisible"
+      v-model:type="listedType"
       :account-id="selectedAccountId"
       :account-label="selectedAccountLabel"
       @changed="loadCards()"
@@ -1797,6 +1815,32 @@ async function openPlaidLink() {
 .spending-ring-skeleton {
   border-radius: 50%;
   mask: radial-gradient(closest-side, transparent 85%, #000 85.5%);
+}
+
+.ring-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.ring-figure-enter-active {
+  transition: opacity 180ms ease-out;
+}
+
+.ring-figure-leave-active {
+  transition: opacity 100ms ease-in;
+}
+
+.ring-figure-enter-from,
+.ring-figure-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring-figure-enter-active,
+  .ring-figure-leave-active {
+    transition: none;
+  }
 }
 
 .spending-total-amount {

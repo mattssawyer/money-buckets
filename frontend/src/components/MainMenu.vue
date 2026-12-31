@@ -21,6 +21,7 @@ import {
 } from '@lucide/vue'
 import AccountTile from './AccountTile.vue'
 import { BUCKET_ICONS } from './bucketIcons'
+import type { TransactionType } from '../api/PlaidService'
 import { refreshSidebar, useSidebar, type SidebarBucket } from '../sidebar'
 
 /** The full sidebar on wide screens: every page, and the user's buckets and accounts. */
@@ -40,6 +41,9 @@ const { buckets, accounts, toConfirm, failed } = useSidebar(!starting)
 // Each dialog is loaded the first time it's opened, then kept, so it can close and hand focus back.
 const transactionsVisible = ref(false)
 const recurringVisible = ref(false)
+/** What the transactions dialog was opened on: a bucket, an account, or neither for everything. */
+const listedType = ref<TransactionType>()
+const listedAccount = ref<{ id: string; label: string }>()
 const transactionsOpened = ref(false)
 const recurringOpened = ref(false)
 
@@ -50,7 +54,11 @@ const MENU_ICONS: Record<SidebarBucket, Component> = {
   INVESTMENTS: BUCKET_ICONS.investments,
 }
 
-function openTransactions() {
+function openTransactions(
+  on: { type?: TransactionType; account?: { id: string; label: string } } = {},
+) {
+  listedType.value = on.type
+  listedAccount.value = on.account
   transactionsOpened.value = true
   transactionsVisible.value = true
 }
@@ -77,7 +85,7 @@ function onChanged() {
       class="menu-row"
       aria-haspopup="dialog"
       :disabled="starting"
-      @click="openTransactions"
+      @click="openTransactions()"
     >
       <ReceiptText class="menu-icon" aria-hidden="true" />
       <span class="menu-name">Transactions</span>
@@ -116,14 +124,20 @@ function onChanged() {
       </RouterLink>
       <ul v-if="buckets" class="menu-tree" aria-label="Your buckets this month">
         <li v-for="bucket in buckets" :key="bucket.id">
-          <!-- These all lead to the plan, so only its own link is marked as the current page. -->
-          <RouterLink to="/spending-plan" class="menu-row" aria-current-value="false">
+          <button
+            type="button"
+            class="menu-row"
+            aria-haspopup="dialog"
+            :title="`See ${bucket.name} transactions`"
+            :disabled="starting"
+            @click="openTransactions({ type: bucket.id })"
+          >
             <span class="tile" :style="{ '--tile': bucket.color }" aria-hidden="true">
               <component :is="MENU_ICONS[bucket.id]" />
             </span>
             <span class="menu-name">{{ bucket.name }}</span>
             <span class="menu-value">{{ bucket.left }}</span>
-          </RouterLink>
+          </button>
         </li>
       </ul>
     </div>
@@ -138,17 +152,20 @@ function onChanged() {
       Accounts <ChevronDown :size="14" aria-hidden="true" />
     </button>
     <div v-show="accountsOpen" id="menu-accounts" class="menu-group">
-      <RouterLink
+      <button
         v-for="account in accounts"
         :key="account.id"
-        to="/accounts"
+        type="button"
         class="menu-row"
-        aria-current-value="false"
+        aria-haspopup="dialog"
+        :title="`See ${account.name} transactions`"
+        :disabled="starting"
+        @click="openTransactions({ account })"
       >
         <AccountTile :type="account.type" :subtype="account.subtype" />
-        <span class="menu-name" :title="account.name">{{ account.name }}</span>
+        <span class="menu-name">{{ account.name }}</span>
         <span class="menu-value">{{ account.amount }}</span>
-      </RouterLink>
+      </button>
       <RouterLink to="/accounts" class="menu-row" exact-active-class="menu-row-active">
         <Landmark class="menu-icon" aria-hidden="true" />
         <span class="menu-name">All accounts</span>
@@ -167,7 +184,9 @@ function onChanged() {
     <TransactionsDialog
       v-if="transactionsOpened"
       v-model:visible="transactionsVisible"
-      account-label="All tracked accounts"
+      v-model:type="listedType"
+      :account-id="listedAccount?.id"
+      :account-label="listedAccount?.label ?? 'All tracked accounts'"
       @changed="onChanged"
     />
     <RecurringDialog

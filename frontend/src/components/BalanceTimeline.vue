@@ -202,6 +202,10 @@ svg {
 .day-lit .dot,
 .day-lit.day-future .dot {
   fill: var(--app-text);
+}
+
+/* Only the hollow dots have an outline; a solid one would grow by it. */
+.day-lit.day-future .dot {
   stroke: var(--app-text);
 }
 

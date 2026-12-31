@@ -13,7 +13,7 @@ import {
   type GuiltFreeLeftResponse,
 } from './api/SpendingPlanService'
 import { BUCKET_STYLES } from './api/plaidLabels'
-import { yourPart } from './accounts/useSelectedAccount'
+import { accountLabel, yourPart } from './accounts/useSelectedAccount'
 import { formatWholeDollars } from './money'
 import { periodRange } from './spending/period'
 import { fromSaved, type SavedPlan } from './spendingPlan/savedPlan'
@@ -101,6 +101,8 @@ export function useSidebar(load = true) {
         return {
           id: account.account_id,
           name: account.name,
+          /** With its last digits, for telling it apart outside the list. */
+          label: accountLabel(account),
           type: account.type,
           subtype: account.subtype,
           amount: money(amount),

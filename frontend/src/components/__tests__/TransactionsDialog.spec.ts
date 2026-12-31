@@ -54,7 +54,7 @@ describe('transactions dialog', () => {
     await wrapper.setProps({ visible: true })
     await flushPromises()
 
-    expect(getTransactionPage).toHaveBeenCalledWith(0, 50, 'checking')
+    expect(getTransactionPage).toHaveBeenCalledWith(0, 50, 'checking', undefined)
   })
 
   it('shows each transaction as a table row', async () => {
@@ -95,7 +95,7 @@ describe('transactions dialog', () => {
     await wrapper.get('button[aria-label="Next Page"]').trigger('click')
     await flushPromises()
 
-    expect(getTransactionPage).toHaveBeenLastCalledWith(1, 50, 'checking')
+    expect(getTransactionPage).toHaveBeenLastCalledWith(1, 50, 'checking', undefined)
   })
 
   it('offers a retry when a page fails to load', async () => {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import DataTable, { type DataTablePageEvent } from 'primevue/datatable'
@@ -7,8 +7,13 @@ import Message from 'primevue/message'
 import PayeeIcon from './PayeeIcon.vue'
 import SkeletonRows from './SkeletonRows.vue'
 import TransactionEditor from './TransactionEditor.vue'
-import { getTransactionPage, type PlaidTransaction } from '../api/PlaidService'
 import {
+  getTransactionPage,
+  type PlaidTransaction,
+  type TransactionType,
+} from '../api/PlaidService'
+import {
+  BUCKET_STYLES,
   bucketStyle,
   categoryLabel,
   formatTransactionAmount,
@@ -17,6 +22,36 @@ import {
 import { PHONE_QUERY, useMediaQuery } from '../useMediaQuery'
 
 const PAGE_SIZE = 50
+
+/** What the list can be narrowed to, buckets in the sidebar's order. */
+const TYPES: { id?: TransactionType; label: string; color?: string; empty: string }[] = [
+  { label: 'All', empty: 'No transactions yet. They’ll appear here once your bank sends them.' },
+  {
+    id: 'FIXED_COSTS',
+    label: 'Fixed costs',
+    color: BUCKET_STYLES.FIXED_COSTS.color,
+    empty: 'No fixed costs yet.',
+  },
+  {
+    id: 'GUILT_FREE',
+    label: 'Guilt-free',
+    color: BUCKET_STYLES.GUILT_FREE.color,
+    empty: 'No guilt-free spending yet.',
+  },
+  {
+    id: 'SAVINGS',
+    label: 'Savings',
+    color: BUCKET_STYLES.SAVINGS.color,
+    empty: 'Nothing put into savings yet.',
+  },
+  {
+    id: 'INVESTMENTS',
+    label: 'Investments',
+    color: BUCKET_STYLES.INVESTMENTS.color,
+    empty: 'Nothing invested yet.',
+  },
+  { id: 'MONEY_IN', label: 'Money in', empty: 'No money in yet.' },
+]
 
 /** Every transaction: a table a page at a time, or on phones one list that keeps going. */
 const { accountId } = defineProps<{
@@ -29,9 +64,13 @@ const emit = defineEmits<{
   changed: []
 }>()
 const total = defineModel<number>('total', { default: 0 })
+/** The one type of transaction listed, or all of them. */
+const type = defineModel<TransactionType>('type')
 
 const transactions = ref<PlaidTransaction[]>([])
 const first = ref(0)
+/** The page last asked for, which is the one to ask for again if it fails. */
+const asked = ref(0)
 const loading = ref(false)
 const loadingMore = ref(false)
 const moreFailed = ref(false)
@@ -40,6 +79,19 @@ const editing = ref<PlaidTransaction>()
 const editorVisible = ref(false)
 const compact = useMediaQuery(PHONE_QUERY)
 const end = useTemplateRef<HTMLElement>('end')
+
+const shown = computed(() => TYPES.find((option) => option.id === type.value) ?? TYPES[0]!)
+const listLabel = computed(() =>
+  type.value ? `Transactions: ${shown.value.label}` : 'All transactions',
+)
+
+function chooseType(event: MouseEvent, next?: TransactionType) {
+  type.value = next
+  // On a phone the types run past the edge, so one that's half out of sight comes into view.
+  if (event.currentTarget instanceof HTMLElement) {
+    event.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'center' })
+  }
+}
 
 function edit(transaction: PlaidTransaction) {
   editing.value = transaction
@@ -54,16 +106,26 @@ function onEdited() {
 // Only the newest request may fill the list, in case pages or accounts change mid-flight.
 let latestRequest = 0
 
-watch([() => accountId, compact], () => loadPage(0), { immediate: true })
+watch(
+  [() => accountId, compact],
+  () => {
+    transactions.value = []
+    void loadPage(0)
+  },
+  { immediate: true },
+)
+// The last list stays up, dimmed, until the next one is here, so the page doesn't jump.
+watch(type, () => loadPage(0))
 
 async function loadPage(page: number) {
   const request = ++latestRequest
+  asked.value = page
   loading.value = true
   loadingMore.value = false
   moreFailed.value = false
   error.value = ''
   try {
-    const result = await getTransactionPage(page, PAGE_SIZE, accountId)
+    const result = await getTransactionPage(page, PAGE_SIZE, accountId, type.value)
     if (request !== latestRequest) return
     transactions.value = result.transactions
     total.value = result.total
@@ -83,7 +145,7 @@ async function loadMore() {
   moreFailed.value = false
   try {
     const page = Math.floor(transactions.value.length / PAGE_SIZE)
-    const result = await getTransactionPage(page, PAGE_SIZE, accountId)
+    const result = await getTransactionPage(page, PAGE_SIZE, accountId, type.value)
     if (request !== latestRequest) return
     // A transaction that arrived since moves the rest along, so some may come twice.
     const shown = new Set(transactions.value.map((transaction) => transaction.transaction_id))
@@ -106,6 +168,8 @@ async function loadMore() {
 /** Loads what's shown again in place. If that fails, the list stays as it was. */
 async function refresh() {
   if (error.value || !transactions.value.length) return loadPage(0)
+  // Mid-switch, what's on screen belongs to the last type, so there's nothing to keep.
+  if (loading.value) return loadPage(asked.value)
   const start = first.value / PAGE_SIZE
   const pages = compact.value ? Math.ceil(transactions.value.length / PAGE_SIZE) : 1
   const request = ++latestRequest
@@ -113,13 +177,15 @@ async function refresh() {
   try {
     const results = await Promise.all(
       Array.from({ length: pages }, (_, page) =>
-        getTransactionPage(start + page, PAGE_SIZE, accountId),
+        getTransactionPage(start + page, PAGE_SIZE, accountId, type.value),
       ),
     )
     if (request !== latestRequest) return
     const byId = new Map(
       results.flatMap((result) => result.transactions.map((row) => [row.transaction_id, row])),
     )
+    // The last page can empty when its transactions move to another bucket.
+    if (!byId.size && start) return loadPage(0)
     transactions.value = [...byId.values()]
     total.value = results[results.length - 1]!.total
   } catch {
@@ -174,27 +240,51 @@ function formatDay(date: string) {
 
 /** The bucket and category in one line, said once when they're the same word, as for income. */
 function compactMeta(transaction: PlaidTransaction) {
-  const bucket = bucketStyle(transaction).label
   const category = categoryLabel(transaction.category ?? 'UNCATEGORIZED')
+  if (type.value) return category
+  const bucket = bucketStyle(transaction).label
   return bucket === category ? bucket : `${bucket} · ${category}`
 }
 </script>
 
 <template>
   <div class="transactions" :class="{ 'transactions-inline': inline }">
+    <div class="types" role="group" aria-label="Type of transaction">
+      <button
+        v-for="option in TYPES"
+        :key="option.label"
+        type="button"
+        class="type"
+        :aria-pressed="type === option.id"
+        @click="chooseType($event, option.id)"
+      >
+        <span
+          v-if="option.color"
+          class="swatch"
+          :style="{ backgroundColor: option.color }"
+          aria-hidden="true"
+        />
+        {{ option.label }}
+      </button>
+    </div>
+
     <div v-if="error" class="dialog-notice">
       <Message severity="error">{{ error }}</Message>
-      <Button label="Try again" severity="secondary" @click="loadPage(first / PAGE_SIZE)" />
+      <Button label="Try again" severity="secondary" @click="loadPage(asked)" />
     </div>
 
     <template v-else-if="compact">
-      <div v-if="loading" role="status" aria-label="Loading transactions">
+      <div v-if="loading && !transactions.length" role="status" aria-label="Loading transactions">
         <SkeletonRows :rows="10" />
       </div>
-      <p v-else-if="!transactions.length" class="table-empty">
-        No transactions yet. They’ll appear here once your bank sends them.
-      </p>
-      <ul v-else class="compact-list" aria-label="All transactions">
+      <p v-else-if="!transactions.length" class="table-empty">{{ shown.empty }}</p>
+      <ul
+        v-else
+        class="compact-list"
+        :class="{ 'compact-list-changing': loading }"
+        :aria-label="listLabel"
+        :aria-busy="loading"
+      >
         <li v-for="transaction in transactions" :key="transaction.transaction_id">
           <button
             type="button"
@@ -214,6 +304,7 @@ function compactMeta(transaction: PlaidTransaction) {
               </span>
               <span class="compact-meta">
                 <span
+                  v-if="!type"
                   class="swatch"
                   :style="{ backgroundColor: bucketStyle(transaction).color }"
                   aria-hidden="true"
@@ -260,13 +351,11 @@ function compactMeta(transaction: PlaidTransaction) {
       :scroll-height="inline ? undefined : 'flex'"
       class="transactions-table"
       :always-show-paginator="total > PAGE_SIZE"
-      aria-label="All transactions"
+      :aria-label="listLabel"
       @page="onPage"
     >
       <template #empty>
-        <p class="table-empty">
-          No transactions yet. They’ll appear here once your bank sends them.
-        </p>
+        <p class="table-empty">{{ loading ? '' : shown.empty }}</p>
       </template>
 
       <Column header="Date" class="date-column">
@@ -303,7 +392,8 @@ function compactMeta(transaction: PlaidTransaction) {
         </template>
       </Column>
 
-      <Column header="Bucket">
+      <!-- One type's list would say the same thing on every row. -->
+      <Column v-if="!type" header="Bucket">
         <template #body="{ data }: { data: PlaidTransaction }">
           <span class="bucket">
             <span
@@ -334,6 +424,70 @@ function compactMeta(transaction: PlaidTransaction) {
   flex: 1;
   flex-direction: column;
   min-height: 0;
+}
+
+/* The page or dialog around these is padded, so on phones they scroll out to its edges. */
+.types {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.type {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  color: var(--app-text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: var(--app-radius-chip);
+}
+
+.type:hover {
+  color: var(--app-text);
+}
+
+.type[aria-pressed='true'] {
+  color: var(--app-text);
+  background: var(--app-inset);
+}
+
+.compact-list-changing {
+  opacity: 0.5;
+}
+
+@media (max-width: 900px) {
+  .types {
+    flex-wrap: nowrap;
+    margin-bottom: 0.25rem;
+    margin-inline: -1.25rem;
+    padding-inline: 1.25rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  /* Slimmer than a finger needs, so each one's target reaches above and below it. */
+  .type {
+    position: relative;
+    min-height: 2.25rem;
+    margin-block: 0.25rem;
+  }
+
+  .type::after {
+    position: absolute;
+    inset: -0.25rem 0;
+    content: '';
+  }
 }
 
 .transactions:not(.transactions-inline) > :is(.compact-list, .list-end) {

@@ -2,9 +2,12 @@
 import { ref } from 'vue'
 import AppDialog from './AppDialog.vue'
 import TransactionsList from './TransactionsList.vue'
+import type { TransactionType } from '../api/PlaidService'
 
 /** Every transaction in a dialog, for wide screens. Narrower ones have the Activity page. */
 const visible = defineModel<boolean>('visible', { required: true })
+/** The one type of transaction listed, or all of them. */
+const type = defineModel<TransactionType>('type')
 defineProps<{
   accountId?: string
   /** Shown under the title so it's clear which account the table covers. */
@@ -45,7 +48,12 @@ const total = ref(0)
       </div>
     </template>
 
-    <TransactionsList v-model:total="total" :account-id="accountId" @changed="$emit('changed')" />
+    <TransactionsList
+      v-model:total="total"
+      v-model:type="type"
+      :account-id="accountId"
+      @changed="$emit('changed')"
+    />
   </AppDialog>
 </template>
 

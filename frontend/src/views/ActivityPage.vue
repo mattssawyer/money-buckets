@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import RecurringList from '../components/RecurringList.vue'
 import TransactionsList from '../components/TransactionsList.vue'
+import type { TransactionType } from '../api/PlaidService'
 import { accountLabel, useSelectedAccount } from '../accounts/useSelectedAccount'
 import { refreshSidebar } from '../sidebar'
 
@@ -11,6 +12,8 @@ type List = 'transactions' | 'recurring'
 
 const route = useRoute()
 const list = ref<List>('transactions')
+/** The one type of transaction listed, or all of them. */
+const transactionType = ref<TransactionType>()
 const recurringStart = ref<'recurring' | 'possible'>('recurring')
 // Both lists keep their place once opened, like the pages themselves.
 const opened = ref(new Set<List>())
@@ -34,6 +37,8 @@ watch(
     const asked = route.query.show
     if (route.name !== 'activity' || typeof asked !== 'string') return
     if (asked === 'recurring' || asked === 'possible') recurringStart.value = asked
+    // Home's View all means every transaction, whatever was picked here last.
+    if (asked === 'transactions') transactionType.value = undefined
     show(asked === 'transactions' ? 'transactions' : 'recurring')
   },
   { immediate: true },
@@ -99,6 +104,7 @@ function onChanged(from: List) {
       v-if="opened.has('transactions')"
       v-show="list === 'transactions'"
       ref="transactions"
+      v-model:type="transactionType"
       inline
       :account-id="selectedAccountId"
       @changed="onChanged('transactions')"
