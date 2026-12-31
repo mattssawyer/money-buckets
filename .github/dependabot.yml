@@ -27,7 +27,7 @@ updates:
     # Temurin image breaks the build until both move together.
     ignore:
       - dependency-name: eclipse-temurin
-        update-types: [version-update:semver-major]
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker-compose
     directories: [/, /docker]
@@ -37,7 +37,7 @@ updates:
     # volume mounted elsewhere, so moving up needs a planned migration.
     ignore:
       - dependency-name: postgres
-        update-types: [version-update:semver-major]
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
