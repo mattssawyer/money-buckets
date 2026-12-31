@@ -18,6 +18,11 @@ function monthsBefore(today: Date, months: number): Date {
   return start
 }
 
+/** The day this many days before today, as YYYY-MM-DD. */
+export function daysBefore(today: Date, days: number): string {
+  return isoDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() - days))
+}
+
 /** The first day a range covers, as YYYY-MM-DD, or undefined for all of history. */
 export function rangeStart(range: Range, today: Date): string | undefined {
   switch (range) {

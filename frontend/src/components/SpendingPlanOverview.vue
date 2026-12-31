@@ -123,11 +123,7 @@ function plannedLines(lines: PlanLineDraft[]) {
         <li v-for="segment in segments" :key="segment.id" class="legend-item">
           <span class="swatch" :style="{ background: segment.color }" aria-hidden="true" />
           <span class="legend-title">{{ segment.title }}</span>
-          <span
-            class="legend-amount"
-            :class="{ 'legend-over': segment.flagged }"
-            :aria-label="`${segment.title} amount`"
-          >
+          <span class="legend-amount" :aria-label="`${segment.title} amount`">
             {{ segment.amount == null ? '—' : formatPlanAmount(segment.amount) }}
           </span>
           <span class="legend-meta">
@@ -136,7 +132,9 @@ function plannedLines(lines: PlanLineDraft[]) {
               class="legend-share"
               :class="{ 'legend-over': segment.flagged }"
             >
-              {{ segment.share }}%<template v-if="segment.flagged"> · over target</template>
+              {{ segment.share }}%<template v-if="segment.flagged">
+                · over {{ segment.id === 'guiltFree' ? 'income' : 'target' }}</template
+              >
             </span>
             <span>{{ targetLabel(segment.target) }}</span>
           </span>
@@ -232,7 +230,7 @@ h2 {
   margin: 0;
   font-size: var(--text-md);
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
 }
 
 .income h2 {
@@ -245,8 +243,7 @@ h2 {
 .income-amount {
   margin: 0.25rem 0 0;
   font-size: var(--text-2xl);
-  font-weight: 550;
-  letter-spacing: -0.025em;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -325,7 +322,7 @@ h2 {
 }
 
 .legend-over {
-  color: var(--app-over-target);
+  color: var(--app-text);
 }
 
 .bucket-grid {

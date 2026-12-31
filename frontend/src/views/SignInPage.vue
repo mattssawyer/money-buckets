@@ -97,8 +97,8 @@ async function createAccount() {
 }
 
 .sign-in-brand span {
-  font-weight: 550;
-  letter-spacing: -0.035em;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
 .sign-in-card {

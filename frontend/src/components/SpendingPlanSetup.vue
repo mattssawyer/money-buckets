@@ -962,11 +962,7 @@ function amountValue(amount: number | null) {
           <template v-else>
             <div class="sheet-row guilt-free-row">
               <span class="row-label">Left to spend</span>
-              <div
-                class="total-amount"
-                :class="{ 'guilt-free-over': guiltFree.flagged }"
-                aria-label="Guilt-free spending total"
-              >
+              <div class="total-amount" aria-label="Guilt-free spending total">
                 <span>{{ formatPlanAmount(guiltFree.amount) }}</span>
                 <span v-if="guiltFree.share != null" class="total-share">
                   {{ guiltFree.share }}%
@@ -1166,7 +1162,7 @@ function amountValue(amount: number | null) {
 /* The payments to place open under the row that counts them, on a faint background. */
 .unplaced {
   padding: 0.25rem 1rem;
-  background: var(--app-canvas);
+  background: var(--app-sidebar);
 }
 
 .visually-hidden {
@@ -1325,7 +1321,7 @@ h2 {
   font-size: var(--text-md);
   font-weight: 600;
   line-height: 1.3;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
 }
 
 .plan-block > h2,
@@ -1661,7 +1657,8 @@ h2 {
 }
 
 .total-share-over {
-  color: var(--app-over-target);
+  color: var(--app-text);
+  font-weight: 600;
 }
 
 /*
@@ -1718,12 +1715,6 @@ h2 {
   font-size: var(--text-md);
 }
 
-.guilt-free-over,
-.guilt-free-over .total-share,
-.guilt-free-warning {
-  color: var(--app-over-target);
-}
-
 .guilt-free-empty {
   padding: 0.25rem 0;
 }
@@ -1738,6 +1729,7 @@ h2 {
 
 .guilt-free-warning {
   margin: 0;
+  font-weight: 500;
   font-size: var(--text-sm);
 }
 

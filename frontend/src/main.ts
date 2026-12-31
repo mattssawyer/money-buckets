@@ -8,7 +8,7 @@ import App from './App.vue'
 import router from './router'
 import { startAuth } from './auth'
 
-import '@fontsource-variable/geist/wght.css'
+import '@fontsource-variable/hanken-grotesk/wght.css'
 import './assets/main.css'
 
 installTrustedTypesPolicy()

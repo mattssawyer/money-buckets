@@ -15,10 +15,18 @@ const props = defineProps<{
 }>()
 
 const over = computed(() => props.guiltFree.left < 0)
-const spentPercent = computed(() => {
+const TICKS = 48
+/**
+ * How many of the gauge's ticks are spent: at least one once anything is, and all only at the end.
+ * Past the plan the whole gauge is spent, and this is the part of it the plan covered.
+ */
+const spentTicks = computed(() => {
   const { planned, spent } = props.guiltFree
-  if (planned > 0) return Math.min(100, (spent / planned) * 100)
-  return spent > 0 ? 100 : 0
+  if (spent <= 0) return 0
+  if (spent === planned) return TICKS
+  if (planned <= 0) return 0
+  const part = spent < planned ? spent / planned : planned / spent
+  return Math.min(TICKS - 1, Math.max(1, Math.round(part * TICKS)))
 })
 const summary = computed(
   () => `${formatWholeDollars(Math.abs(props.guiltFree.left))} ${over.value ? 'over' : 'left'}`,
@@ -26,30 +34,33 @@ const summary = computed(
 </script>
 
 <template>
-  <section
-    class="guilt-free-progress"
-    :class="{ 'guilt-free-over': over }"
-    aria-labelledby="guilt-free-progress-title"
-  >
-    <div class="guilt-free-heading">
-      <span class="guilt-free-title-row">
-        <h3 id="guilt-free-progress-title" class="guilt-free-title">
-          Guilt-free spending<template v-if="allAccounts"> · all accounts</template>
-        </h3>
-        <InfoTip
-          label="About guilt-free spending"
-          text="What your plan leaves to spend freely each month, minus what you've spent from it."
-        />
-      </span>
+  <section class="guilt-free-progress" aria-labelledby="guilt-free-progress-title">
+    <span class="guilt-free-title-row">
+      <h3 id="guilt-free-progress-title" class="guilt-free-title">
+        Guilt-free spending<template v-if="allAccounts"> · all accounts</template>
+      </h3>
+      <InfoTip
+        label="About guilt-free spending"
+        text="What your plan leaves to spend freely each month, minus what you've spent from it."
+      />
+    </span>
+    <div class="guilt-free-figures">
       <span class="guilt-free-summary">{{ summary }}</span>
+      <span class="guilt-free-spent">
+        {{ formatWholeDollars(guiltFree.spent) }} of
+        {{ formatWholeDollars(guiltFree.planned) }} spent
+      </span>
     </div>
     <div class="guilt-free-bar" aria-hidden="true">
-      <div
-        class="guilt-free-bar-fill"
-        :style="{
-          width: `${spentPercent}%`,
-          backgroundColor: over ? undefined : BUCKET_STYLES.GUILT_FREE.color,
+      <span
+        v-for="tick in TICKS"
+        :key="tick"
+        class="guilt-free-tick"
+        :class="{
+          'guilt-free-tick-spent': tick <= spentTicks,
+          'guilt-free-tick-over': over && tick > spentTicks,
         }"
+        :style="{ '--tick': tick, '--spent': BUCKET_STYLES.GUILT_FREE.color }"
       />
     </div>
     <p v-if="note" class="guilt-free-note">{{ note }}</p>
@@ -67,11 +78,19 @@ const summary = computed(
   border-top: 1px solid var(--app-divider);
 }
 
-.guilt-free-heading {
+.guilt-free-figures {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0 1rem;
+  margin-bottom: 0.25rem;
+}
+
+.guilt-free-spent {
+  color: var(--app-text-secondary);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .guilt-free-title-row {
@@ -90,37 +109,56 @@ const summary = computed(
 }
 
 .guilt-free-summary {
-  /* The number people open Home for, so it's the largest thing in the card after the ring's. */
   color: var(--app-text);
-  font-size: var(--text-lg);
-  font-weight: 550;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .guilt-free-bar {
-  height: 0.375rem;
-  overflow: hidden;
-  background: var(--app-inset);
-  border-radius: 999px;
+  display: flex;
+  justify-content: space-between;
+  height: 0.875rem;
 }
 
-.guilt-free-bar-fill {
-  height: 100%;
-  border-radius: inherit;
+.guilt-free-tick {
+  width: 3px;
+  background: var(--app-dot);
+  border-radius: 1px;
+}
+
+.guilt-free-tick-spent {
+  background: var(--spent);
+}
+
+/* What's been spent past the plan. */
+.guilt-free-tick-over {
+  background: var(--app-text);
+}
+
+.guilt-free-tick-spent,
+.guilt-free-tick-over {
+  animation: tick-fill 240ms calc(var(--tick) * 12ms) ease-out backwards;
+}
+
+@keyframes tick-fill {
+  from {
+    background: var(--app-dot);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guilt-free-tick-spent,
+  .guilt-free-tick-over {
+    animation: none;
+  }
 }
 
 .guilt-free-note {
   margin: 0;
   color: var(--app-text-secondary);
   font-size: var(--text-xs);
-}
-
-.guilt-free-over .guilt-free-bar-fill {
-  background: var(--app-over-target);
-}
-
-.guilt-free-over .guilt-free-summary {
-  color: var(--app-over-target);
 }
 </style>

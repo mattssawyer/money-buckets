@@ -145,7 +145,7 @@ async function deleteAccount() {
   gap: 1.25rem;
   min-width: 0;
   min-height: 0;
-  padding: 1.25rem 1.5rem 1.5rem 0;
+  padding: var(--app-page-padding);
   overflow: auto;
 }
 

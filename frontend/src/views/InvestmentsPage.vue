@@ -617,7 +617,7 @@ function changeClass(change: Change) {
   gap: 1.25rem;
   min-width: 0;
   min-height: 0;
-  padding: 1.25rem 1.5rem 1.5rem 0;
+  padding: var(--app-page-padding);
   overflow: auto;
 }
 
@@ -671,9 +671,9 @@ function changeClass(change: Change) {
 
 .prompt h2 {
   font-size: var(--text-xl);
-  font-weight: 550;
+  font-weight: 600;
   line-height: 1.25;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.015em;
 }
 
 .prompt h3 {
@@ -746,7 +746,7 @@ function changeClass(change: Change) {
   font-size: var(--text-md);
   font-weight: 600;
   line-height: 1.3;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
 }
 
 .figure-title {
@@ -770,10 +770,9 @@ function changeClass(change: Change) {
 .hero-figure {
   margin-top: 0.25rem;
   font-size: var(--text-4xl);
-  font-weight: 550;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
-  letter-spacing: -0.025em;
 }
 
 .change {
@@ -811,7 +810,7 @@ function changeClass(change: Change) {
   padding: 2.5rem 1rem;
   color: var(--app-text-secondary);
   text-align: center;
-  background: var(--app-canvas);
+  background: var(--app-inset);
   border-radius: var(--app-radius-control);
 }
 
@@ -987,8 +986,8 @@ function changeClass(change: Change) {
 
 .account-value {
   font-size: var(--text-lg);
-  font-weight: 550;
-  letter-spacing: -0.02em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   white-space: nowrap;
 }
 

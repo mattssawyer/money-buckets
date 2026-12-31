@@ -9,6 +9,7 @@ import UserMenu from '../components/UserMenu.vue'
 import SpendingPlanOverview from '../components/SpendingPlanOverview.vue'
 import SpendingPlanDialog from '../components/SpendingPlanDialog.vue'
 import { getSpendingPlan } from '../api/SpendingPlanService'
+import { refreshSidebar } from '../sidebar'
 import { fromSaved, type SavedPlan } from '../spendingPlan/savedPlan'
 
 type DialogMode = 'setup' | 'edit'
@@ -50,6 +51,7 @@ function openDialog(mode: DialogMode, buffer = false) {
 function onSaved(plan: SavedPlan) {
   savedPlan.value = plan
   dialogVisible.value = false
+  void refreshSidebar()
 }
 </script>
 
@@ -138,7 +140,7 @@ function onSaved(plan: SavedPlan) {
   gap: 1.25rem;
   min-width: 0;
   min-height: 0;
-  padding: 1.25rem 1.5rem 1.5rem 0;
+  padding: var(--app-page-padding);
   overflow: auto;
 }
 
@@ -198,9 +200,9 @@ function onSaved(plan: SavedPlan) {
 
 h2 {
   font-size: var(--text-xl);
-  font-weight: 550;
+  font-weight: 600;
   line-height: 1.25;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.015em;
 }
 
 .plan-prompt p {

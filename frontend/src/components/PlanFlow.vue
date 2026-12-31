@@ -197,7 +197,6 @@ const sourceLabelStyle = {
   color: var(--app-text);
   font-size: var(--text-md);
   font-weight: 500;
-  letter-spacing: -0.01em;
 }
 
 .flow-label-range {

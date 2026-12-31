@@ -26,7 +26,7 @@ const TICK = gray[500]
 const MARKER = gray[300]
 // The crosshair's grey, as r, g, b: it fades in and out with the tooltip.
 const CROSSHAIR = [1, 3, 5].map((at) => parseInt(gray[400].slice(at, at + 2), 16)).join(', ')
-const FONT = 'Geist Variable'
+const FONT = 'Hanken Grotesk Variable'
 // How long the tooltip, crosshair and hovered point take to move to another day.
 const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
 const hoverMs = computed(() => (prefersReducedMotion.value ? 0 : 140))

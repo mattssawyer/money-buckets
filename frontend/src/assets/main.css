@@ -1,14 +1,26 @@
 @import './base.css';
 
 :root {
-  --app-font: 'Geist Variable', system-ui, sans-serif;
+  --app-font: 'Hanken Grotesk Variable', system-ui, sans-serif;
 
   /* Surfaces, from canvas outward to the containers that sit on it. */
-  --app-canvas: #eeeeee;
+  --app-canvas: #fcfcfc;
+  --app-sidebar: #f1f1f1;
   --app-surface: #ffffff;
-  --app-inset: #f0f0f0;
-  --app-inset-hover: #e7e7e7;
+  --app-nav-active: rgb(11 11 11 / 7%);
+  --app-inset: #f3f3f3;
+  --app-inset-hover: #ebebeb;
   --app-not-counted: #cfcfcf;
+  /* The dots under a balance: there to be counted, not read. */
+  --app-dot: #d8d8d8;
+  --app-dot-strong: #a7a7a7;
+  /* The full sidebar's warm-to-cool wash, and the line joining the buckets under the plan. */
+  --app-sidebar-wide: linear-gradient(100deg, #f8f7f5 10%, #f0f0f1);
+  --app-tree: #d6d6d6;
+  /* Tags on what's coming up: due soon, and pay. */
+  --app-soon: #8a4b00;
+  --app-soon-surface: #ffefd2;
+  --app-success-surface: #dcf5e7;
 
   /* Ink */
   --app-text: #171717;
@@ -19,22 +31,24 @@
   --app-success: #0b7a45;
   --app-danger: #c91313;
   /* A plan over its target is worth a look, not an error, so it's a softer red than danger. */
-  --app-over-target: #c0444e;
   --app-danger-surface: #fff1f0;
   --app-danger-border: #ffdedb;
 
   /* Hairlines are alpha so they read the same on every surface. */
   --app-divider: rgb(11 11 11 / 8%);
-  --app-ring: rgb(11 11 11 / 5%);
+  --app-ring: rgb(11 11 11 / 8%);
   --app-control-border: rgb(11 11 11 / 10%);
   --app-scrollbar-thumb: rgb(11 11 11 / 28%);
 
-  --app-shadow-xs: 0 1px 2px rgb(11 11 11 / 6%);
+  --app-shadow-xs: 0 1px 2px rgb(11 11 11 / 4%);
   --app-shadow-sm: 0 1px 6px rgb(11 11 11 / 6%);
-  --app-shadow-border: var(--app-shadow-xs), 0 0 0 1px var(--app-ring);
+  /* A crisp edge, a contact shadow and a soft one below: a sheet lying on the page. */
+  --app-shadow-border:
+    0 0 0 1px rgb(11 11 11 / 8%), 0 1px 2px rgb(11 11 11 / 5%),
+    0 12px 24px -14px rgb(11 11 11 / 16%);
   --app-shadow-border-sm: var(--app-shadow-sm), 0 0 0 1px var(--app-ring);
 
-  --app-radius-container: 0.75rem;
+  --app-radius-container: 1rem;
   --app-radius-control: 0.625rem;
   --app-radius-chip: 0.5rem;
 
@@ -47,6 +61,8 @@
 
   /* The smallest a finger can reliably hit, in real pixels whatever the root size. */
   --app-touch-target: 44px;
+
+  --app-page-padding: 1.25rem 2rem 2.5rem;
 
   --app-rail-width: 5.5rem;
   --app-tabbar-height: 4rem;
@@ -61,17 +77,21 @@
   --text-base: 0.875rem; /* body, list rows */
   --text-md: 1rem; /* card and section titles */
   --text-lg: 1.125rem; /* dialog and panel titles, small figures */
-  --text-xl: 1.5rem; /* page titles, empty-state headings */
-  --text-2xl: 2rem; /* figures inside a card */
-  --text-3xl: 2.375rem; /* Home's balance */
-  --text-4xl: 2.75rem; /* a page's headline figure */
+  --text-xl: 1.5rem; /* page titles, empty-state headings, figures inside a card */
+  --text-2xl: 1.75rem; /* a legal page's title, the plan's income */
+  --text-4xl: 2.5rem; /* a page's headline figure */
+}
+
+@media (min-width: 1200px) {
+  :root {
+    --app-rail-width: 16.5rem;
+  }
 }
 
 @media (max-width: 900px) {
   :root {
     --text-xl: 1.375rem;
-    --text-2xl: 1.75rem;
-    --text-3xl: 2rem;
+    --text-2xl: 1.5rem;
     --text-4xl: 2.25rem;
   }
 }
@@ -99,10 +119,10 @@ body {
 
 /* A page's title, the same on every page. */
 h1 {
-  font-size: var(--text-xl);
-  font-weight: 550;
+  font-size: var(--text-lg);
+  font-weight: 600;
   line-height: 1.2;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.015em;
 }
 
 /* A card's or section's title, the same on every page. */
@@ -112,7 +132,41 @@ h1 {
   font-size: var(--text-md);
   font-weight: 600;
   line-height: 1.3;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
+}
+
+/* The title of a card that's about one figure: a quiet label, so the figure is what's read first. */
+.card-label {
+  color: var(--app-text-secondary);
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+
+/* A small glossy icon tile, lit from above. Black unless --tile says otherwise. */
+.tile {
+  --tile-color: var(--tile, #2f2f34);
+
+  display: grid;
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  place-items: center;
+  color: var(--app-text-inverse);
+  background: linear-gradient(
+    color-mix(in oklab, var(--tile-color), #fff 16%),
+    color-mix(in oklab, var(--tile-color), #000 12%)
+  );
+  border-radius: 0.4375rem;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 35%),
+    inset 0 0 0 1px color-mix(in oklab, var(--tile-color), #000 22%),
+    0 1px 2px color-mix(in srgb, var(--tile-color), transparent 60%);
+}
+
+.tile svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  stroke-width: 2;
 }
 
 /* Shared container treatment: white card with a hairline ring. */

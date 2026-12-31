@@ -395,8 +395,8 @@ function meta(stream: RecurringStream) {
 .dialog-title {
   margin: 0;
   font-size: var(--text-lg);
-  font-weight: 550;
-  letter-spacing: -0.02em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .dialog-title:focus {

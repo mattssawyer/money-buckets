@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { CloudOff, Landmark, Plus } from '@lucide/vue'
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import AppSidebar from '../components/AppSidebar.vue'
@@ -11,9 +11,14 @@ import AccountSettings from '../components/AccountSettings.vue'
 import ReconnectNotice from '../components/ReconnectNotice.vue'
 import SameInstitutionNotices from '../components/SameInstitutionNotices.vue'
 import { getAccounts, type PlaidAccount, type PlaidItem } from '../api/PlaidService'
+import { refreshSidebar } from '../sidebar'
 import { closePlaidLink, linkItems } from '../plaid/plaidLink'
 
 const accounts = ref<PlaidAccount[]>([])
+// Which accounts count, and the user's share of each, show in the sidebar too.
+watch(accounts, (_, before) => {
+  if (before.length) void refreshSidebar()
+})
 const loading = ref(true)
 const loadError = ref(false)
 const linking = ref(false)
@@ -163,7 +168,7 @@ function onOlderRemoved(itemIds: string[]) {
   gap: 1.25rem;
   min-width: 0;
   min-height: 0;
-  padding: 1.25rem 1.5rem 1.5rem 0;
+  padding: var(--app-page-padding);
   overflow: auto;
 }
 
@@ -230,9 +235,9 @@ function onOlderRemoved(itemIds: string[]) {
 
 .prompt h2 {
   font-size: var(--text-xl);
-  font-weight: 550;
+  font-weight: 600;
   line-height: 1.25;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.015em;
 }
 
 .prompt p {

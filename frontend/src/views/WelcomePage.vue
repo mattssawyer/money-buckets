@@ -538,8 +538,8 @@ async function finish() {
   display: flex;
   align-items: center;
   gap: 0.625rem;
-  font-weight: 550;
-  letter-spacing: -0.035em;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
 .welcome-brand img {

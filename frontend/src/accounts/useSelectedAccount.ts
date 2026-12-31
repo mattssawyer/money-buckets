@@ -31,13 +31,17 @@ export function useSelectedAccount() {
   const leavesOutShared = computed(
     () => !selectedAccount.value && accounts.value.some((account) => isShared(account)),
   )
+  /** The accounts the balance adds up: the one being viewed, or every one that isn't shared. */
+  const balanceAccounts = computed(() =>
+    selectedAccount.value
+      ? [selectedAccount.value]
+      : accounts.value.filter((account) => !isShared(account)),
+  )
   /** The user's balance in whatever they're viewing; see {@link yourBalance}. */
   const balance = computed(() => {
-    if (selectedAccount.value) return yourBalance([selectedAccount.value])
-    const own = accounts.value.filter((account) => !isShared(account))
     // Every tracked account is shared, so none of it counts.
-    if (!own.length && leavesOutShared.value) return 0
-    return yourBalance(own)
+    if (!balanceAccounts.value.length && leavesOutShared.value) return 0
+    return yourBalance(balanceAccounts.value)
   })
 
   /** Loads accounts and resolves the selection. On failure, keeps what was already loaded. */
@@ -79,6 +83,7 @@ export function useSelectedAccount() {
     selectedAccountId: readonly(selectedAccountId),
     selectedAccount,
     balance,
+    balanceAccounts,
     leavesOutShared,
     loading: readonly(loading),
     failed: readonly(failed),
@@ -99,13 +104,22 @@ export function accountLabel(account: PlaidAccount): string {
 export function yourBalance(accounts: readonly PlaidAccount[]): number | null {
   let total: number | null = null
   for (const account of accounts) {
-    const current = account.balances.current
-    if (current == null || account.balances.iso_currency_code !== 'USD') continue
-    // Plaid reports what's owed on a card as a positive balance.
-    const signed = account.type === 'credit' ? -current : current
-    total = (total ?? 0) + (signed * account.share_percent) / 100
+    if (!countsInBalance(account)) continue
+    total = (total ?? 0) + yourPart(account, account.balances.current!)
   }
   return total == null ? null : Math.round(total * 100) / 100
+}
+
+/** Whether an account has a balance that can be added to others, which must be in US dollars. */
+export function countsInBalance(account: PlaidAccount): boolean {
+  return account.balances.current != null && account.balances.iso_currency_code === 'USD'
+}
+
+/** The user's part of one of the account's balances, below zero for what's owed on a card. */
+export function yourPart(account: PlaidAccount, balance: number): number {
+  // Plaid reports what's owed on a card as a positive balance.
+  const signed = account.type === 'credit' ? -balance : balance
+  return (signed * account.share_percent) / 100
 }
 
 function isShared(account: PlaidAccount): boolean {

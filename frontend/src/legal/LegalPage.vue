@@ -46,8 +46,8 @@ const logoUrl = `${import.meta.env.BASE_URL}logo.svg`
   align-items: center;
   gap: 0.625rem;
   color: var(--app-text);
-  font-weight: 550;
-  letter-spacing: -0.035em;
+  font-weight: 600;
+  letter-spacing: -0.015em;
   text-decoration: none;
 }
 
@@ -62,9 +62,9 @@ const logoUrl = `${import.meta.env.BASE_URL}logo.svg`
 
 h1 {
   font-size: var(--text-2xl);
-  font-weight: 550;
+  font-weight: 600;
   line-height: 1.15;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.015em;
 }
 
 .legal-updated {
@@ -81,9 +81,9 @@ h1 {
 .legal-body :deep(h2) {
   margin: 2.25rem 0 0.5rem;
   font-size: var(--text-lg);
-  font-weight: 550;
+  font-weight: 600;
   line-height: 1.35;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
 }
 
 .legal-body :deep(p),

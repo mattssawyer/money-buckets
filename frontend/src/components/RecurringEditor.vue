@@ -244,8 +244,8 @@ async function run(change: () => Promise<void>) {
   margin: 0;
   overflow: hidden;
   font-size: var(--text-lg);
-  font-weight: 550;
-  letter-spacing: -0.02em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

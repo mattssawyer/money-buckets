@@ -189,7 +189,7 @@ function amount(value: number) {
   padding: 1.5rem 1.25rem;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--app-canvas);
+  background: var(--app-sidebar);
   font-size: var(--text-base);
 }
 
@@ -210,7 +210,7 @@ h2 {
   font-size: var(--text-lg);
   font-weight: 600;
   line-height: 1.3;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
 }
 
 .explorer-heading {

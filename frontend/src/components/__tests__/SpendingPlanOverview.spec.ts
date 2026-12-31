@@ -185,8 +185,8 @@ describe('spending plan overview', () => {
       ),
     })
 
-    expect(wrapper.get('[aria-label="Fixed costs amount"]').classes()).toContain('legend-over')
     expect(wrapper.text()).toContain('106% · over target')
+    expect(wrapper.text()).toContain('-37% · over income')
     expect(wrapper.get('[aria-label="Guilt-free spending amount"]').text()).toBe('-$960')
     expect(wrapper.findAll('.split-segment')).toHaveLength(3)
   })
