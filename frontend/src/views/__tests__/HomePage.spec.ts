@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { computed } from 'vue'
 import PrimeVue from 'primevue/config'
@@ -821,20 +822,42 @@ describe('homepage spending breakdown', () => {
     expect(wrapper.get('.spending-total-amount').text()).toBe('$1,845')
   })
 
-  it('shows the bucket being pointed at in the middle of the ring', async () => {
+  it('shows a bucket in the middle of the ring once the pointer settles on it', async () => {
     vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
     const wrapper = mountHome()
     await flushPromises()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => void vi.useRealTimers())
+    const settle = async () => {
+      vi.advanceTimersByTime(200)
+      await nextTick()
+    }
+    const label = () => wrapper.get('.spending-total-label').text()
+    const rows = wrapper.findAll('.spending-legend > li > button')
+    const point = (row: number, type: string) => rows[row]!.trigger(type, { pointerType: 'mouse' })
 
-    const savings = wrapper.findAll('.spending-legend > li > button')[2]!
-    await savings.trigger('pointerenter', { pointerType: 'mouse' })
+    // Passing over a bucket leaves the total alone.
+    await point(1, 'pointerenter')
+    await point(1, 'pointerleave')
+    await settle()
+    expect(label()).toBe('out this month')
 
+    await point(2, 'pointerenter')
+    expect(label()).toBe('out this month')
+    await settle()
+    expect(label()).toBe('Savings')
     expect(wrapper.get('.spending-total-amount').text()).toBe('$300')
-    expect(wrapper.get('.spending-total-label').text()).toBe('Savings')
 
-    await savings.trigger('pointerleave', { pointerType: 'mouse' })
+    // The total doesn't show in between when moving on to the next bucket.
+    await point(2, 'pointerleave')
+    expect(label()).toBe('Savings')
+    await point(0, 'pointerenter')
+    await settle()
+    expect(label()).toBe('Fixed costs')
 
-    expect(wrapper.get('.spending-total-label').text()).toBe('out this month')
+    await point(0, 'pointerleave')
+    await settle()
+    expect(label()).toBe('out this month')
   })
 
   it('breaks each bucket down by Plaid category, closed at first', async () => {

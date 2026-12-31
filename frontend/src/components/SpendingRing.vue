@@ -91,7 +91,7 @@ circle {
   transition:
     stroke-dasharray 480ms cubic-bezier(0.2, 0.8, 0.2, 1),
     stroke-dashoffset 480ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    opacity 160ms ease;
+    opacity 240ms ease;
   animation: ring-draw 640ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 
