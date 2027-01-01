@@ -51,7 +51,8 @@ function invitation(): { invitationToken?: string } {
  */
 function mightBeSignedIn(): boolean {
   return (
-    window.localStorage.getItem('workos:refresh-token') !== null ||
+    // WorkOS adds the client ID to the end of this key.
+    Object.keys(window.localStorage).some((key) => key.startsWith('workos:refresh-token')) ||
     new URLSearchParams(window.location.search).has('code')
   )
 }
