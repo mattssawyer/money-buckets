@@ -216,6 +216,23 @@ class RecurringCandidatesTests {
     }
 
     @Test
+    void seesPayTwiceAMonthWhenItDiffersByAFewCents() {
+        String[][] paychecks = {{"-2300.61", "4"}, {"-2298.89", "19"}, {"-2300.61", "35"}, {"-2298.89", "50"}};
+        for (String[] paycheck : paychecks) {
+            store(new PlaidTransaction("pay-" + paycheck[1], "item", userId, "checking",
+                    new BigDecimal(paycheck[0]), TODAY.minusDays(Integer.parseInt(paycheck[1])))
+                    .name("ACME CORP PAYROLL").personalFinanceCategory("INCOME", "INCOME_SALARY"));
+        }
+        candidates.answer(userId, RecurringKind.PAYCHECK, "acme corp payroll", true);
+
+        RecurringCandidate pay = candidates.find(userId, null).get(0);
+
+        assertEquals(RecurringFrequency.SEMI_MONTHLY, pay.frequency());
+        assertEquals(TODAY.minusDays(4), pay.lastDate());
+        assertEquals(TODAY.plusDays(11), pay.nextDate());
+    }
+
+    @Test
     void leavesOutPayeesPlaidAlreadyDetects() {
         charge("netflix", "Netflix", "15.49", TODAY.minusDays(10));
         judgeBill("netflix", 0.93, RecurringFrequency.MONTHLY);

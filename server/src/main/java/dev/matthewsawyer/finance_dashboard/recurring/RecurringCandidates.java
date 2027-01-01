@@ -162,10 +162,16 @@ public class RecurringCandidates {
             List<PlaidTransaction> usual = usualCharges(charges);
             PlaidTransaction latest = usual.get(0);
             boolean frequencySet = answered != null && answered.getFrequency() != null;
-            RecurringFrequency frequency = frequencySet ? answered.getFrequency() : frequency(
-                    usual.stream().map(PlaidTransaction::getTransactionDate).toList(),
-                    payee == null ? null : payee.getUsualFrequency());
-            LocalDate next = frequency.next(latest.getTransactionDate());
+            // The usual charges are all for one exact amount, which pay that differs by a few cents
+            // isn't: half the paychecks would be missing from its schedule.
+            List<LocalDate> twiceAMonth = frequencySet ? List.of()
+                    : RecurringPayments.twiceAMonth(key, latest.getAmount(), charges);
+            List<LocalDate> dates = twiceAMonth.isEmpty()
+                    ? usual.stream().map(PlaidTransaction::getTransactionDate).toList() : twiceAMonth;
+            RecurringFrequency frequency = frequencySet ? answered.getFrequency()
+                    : frequency(dates, payee == null ? null : payee.getUsualFrequency());
+            LocalDate last = dates.get(0);
+            LocalDate next = frequency.next(last);
             // A whole cycle overdue, the payments have stopped: a cancelled subscription, or a bill
             // from an account the user has moved away from. One late payment doesn't drop it.
             if (frequency.next(next).isBefore(today)) {
@@ -182,7 +188,7 @@ public class RecurringCandidates {
                     frequency,
                     frequencySet,
                     next.isBefore(today) ? null : next,
-                    latest.getTransactionDate(),
+                    last,
                     latest.getPersonalFinanceCategoryPrimary(),
                     latest.getPersonalFinanceCategoryDetailed(),
                     shares.get(latest.getAccountId()),

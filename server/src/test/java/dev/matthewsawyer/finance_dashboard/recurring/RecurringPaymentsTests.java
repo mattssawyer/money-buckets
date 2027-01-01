@@ -2,6 +2,8 @@ package dev.matthewsawyer.finance_dashboard.recurring;
 
 import dev.matthewsawyer.finance_dashboard.model.PlaidTransaction;
 import dev.matthewsawyer.finance_dashboard.model.RecurringFrequency;
+import dev.matthewsawyer.finance_dashboard.model.RecurringKind;
+import dev.matthewsawyer.finance_dashboard.model.RecurringMerchant;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -71,6 +73,16 @@ class RecurringPaymentsTests {
                 charge("9.99", "2026-12-20"), charge("2.99", "2026-12-05"), charge("9.99", "2026-11-20"),
                 charge("2.99", "2026-11-05"), charge("2.99", "2026-10-05"))));
         assertNull(RecurringPayments.since(new BigDecimal("40"), List.of(charge("25", "2026-12-03"))));
+    }
+
+    @Test
+    void oneExtraPaymentDoesNotMakeABillComeTwice() {
+        RecurringMerchant payee = new RecurringMerchant(RecurringKind.BILL, "car loan");
+        assertEquals(List.of(), RecurringPayments.twiceAMonth(payee, new BigDecimal("300"), List.of(
+                charge("300", "2026-12-15"), charge("300", "2026-12-01"),
+                charge("300", "2026-11-01"), charge("300", "2026-10-01"))));
+        assertEquals(3, RecurringPayments.twiceAMonth(payee, new BigDecimal("300"), List.of(
+                charge("300", "2026-12-18"), charge("300", "2026-12-03"), charge("300", "2026-11-18"))).size());
     }
 
     private static RecurringFrequency lately(String amount, PlaidTransaction... charges) {
