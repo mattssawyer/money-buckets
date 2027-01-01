@@ -9,13 +9,14 @@ import {
   Plus,
   Wallet,
 } from '@lucide/vue'
-import { computed, onDeactivated, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onDeactivated, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import Skeleton from 'primevue/skeleton'
 import BalanceTimeline from '../components/BalanceTimeline.vue'
 import GuiltFreeProgress from '../components/GuiltFreeProgress.vue'
+import PlanCheckIn from '../components/PlanCheckIn.vue'
 import InfoTip from '../components/InfoTip.vue'
 import { PHONE_QUERY, useMediaQuery } from '../useMediaQuery'
 import PageHeader from '../components/PageHeader.vue'
@@ -356,6 +357,7 @@ function edit(transaction: PlaidTransaction) {
 }
 
 const router = useRouter()
+const checkIn = useTemplateRef('checkIn')
 
 /** View all means every transaction, whatever that page was narrowed to last. */
 function openTransactions() {
@@ -463,6 +465,7 @@ async function refresh() {
   // An account picked on Activity is what Home shows too.
   const quiet = !followAccountChoice()
   const shown = selectedAccountId.value
+  void checkIn.value?.refresh()
   await Promise.all([
     loadCards({ quiet }),
     loadSpendingPlan(),
@@ -529,6 +532,13 @@ async function loadSpendingPlan() {
     // The card still shows spending; the foot says what's missing and offers to try again.
     if (!disposed) planFailed.value = true
   }
+}
+
+/** The check-in changed the plan, and with it what's left and how spending is sorted. */
+function onPlanChecked() {
+  void loadSpendingPlan()
+  void refreshSidebar()
+  void loadSpending(true)
 }
 
 /** The new plan's lines change how spending is sorted into buckets, so the card loads again. */
@@ -829,6 +839,13 @@ async function openPlaidLink() {
           :items="sameInstitution"
           @removed="onOlderRemoved"
           @dismiss="forgetOlder"
+        />
+
+        <PlanCheckIn
+          v-if="hasSpendingPlan"
+          ref="checkIn"
+          class="plan-check-in"
+          @changed="onPlanChecked"
         />
 
         <section
@@ -1672,7 +1689,8 @@ async function openPlaidLink() {
 }
 
 .reconnect-notice,
-.same-institution-notice {
+.same-institution-notice,
+.plan-check-in {
   margin-bottom: 1.25rem;
 }
 

@@ -60,6 +60,19 @@ class RecurringPaymentsTests {
         assertNull(lately("64", charge("64", "2026-12-15"), charge("64", "2026-11-30")));
     }
 
+    @Test
+    void datesAnAmountFromItsFirstChargeInARow() {
+        assertEquals(LocalDate.parse("2026-11-03"), RecurringPayments.since(new BigDecimal("40"), List.of(
+                charge("40", "2026-12-03"), charge("40", "2026-11-03"), charge("25", "2026-10-03"),
+                // The same price a year before was another run.
+                charge("40", "2025-10-03"))));
+        // Two subscriptions from one company.
+        assertEquals(LocalDate.parse("2026-10-05"), RecurringPayments.since(new BigDecimal("2.99"), List.of(
+                charge("9.99", "2026-12-20"), charge("2.99", "2026-12-05"), charge("9.99", "2026-11-20"),
+                charge("2.99", "2026-11-05"), charge("2.99", "2026-10-05"))));
+        assertNull(RecurringPayments.since(new BigDecimal("40"), List.of(charge("25", "2026-12-03"))));
+    }
+
     private static RecurringFrequency lately(String amount, PlaidTransaction... charges) {
         return RecurringPayments.lately(new BigDecimal(amount), List.of(charges));
     }

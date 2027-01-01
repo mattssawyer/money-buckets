@@ -22,6 +22,7 @@ import dev.matthewsawyer.finance_dashboard.recurring.RecurringCandidate;
 import dev.matthewsawyer.finance_dashboard.recurring.RecurringCandidates;
 import dev.matthewsawyer.finance_dashboard.recurring.RecurringPayees;
 import dev.matthewsawyer.finance_dashboard.plan.PlanChanges;
+import dev.matthewsawyer.finance_dashboard.plan.PlanCheckIns;
 import dev.matthewsawyer.finance_dashboard.recurring.RecurringPayments;
 import dev.matthewsawyer.finance_dashboard.repository.PlaidRecurringStreamRepository;
 import dev.matthewsawyer.finance_dashboard.spending.TrackedAccounts;
@@ -121,7 +122,7 @@ class SpendingPlanControllerTests {
                 Clock.fixed(Instant.parse("2026-10-10T12:00:00Z"), ZoneOffset.UTC));
         controller = new SpendingPlanController(
                 planService, accountRepository, bucketSorting, userService, spending, payeeLookup, recurringPayments,
-                planChanges);
+                planChanges, org.mockito.Mockito.mock(PlanCheckIns.class), Clock.systemUTC());
         jwt = Jwt.withTokenValue("token").header("alg", "none").subject("user_123").build();
         User user = new User("user_123");
         ReflectionTestUtils.setField(user, "id", USER_ID);

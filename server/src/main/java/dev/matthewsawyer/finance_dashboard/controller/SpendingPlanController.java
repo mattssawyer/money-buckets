@@ -10,6 +10,7 @@ import dev.matthewsawyer.finance_dashboard.model.User;
 import dev.matthewsawyer.finance_dashboard.payees.PayeeLookup;
 import dev.matthewsawyer.finance_dashboard.model.RecurringKind;
 import dev.matthewsawyer.finance_dashboard.plan.PlanChanges;
+import dev.matthewsawyer.finance_dashboard.plan.PlanCheckIns;
 import dev.matthewsawyer.finance_dashboard.plan.PlanEvaluation;
 import dev.matthewsawyer.finance_dashboard.plan.PlanSuggestions;
 import dev.matthewsawyer.finance_dashboard.plan.SpendingHistory;
@@ -37,6 +38,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -48,6 +50,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @RestController
 @RequestMapping("/spending-plan")
@@ -76,6 +79,8 @@ public class SpendingPlanController {
     private final PayeeLookup payeeLookup;
     private final RecurringPayments recurringPayments;
     private final PlanChanges planChanges;
+    private final PlanCheckIns planCheckIns;
+    private final Clock clock;
 
     public SpendingPlanController(
             SpendingPlanService planService,
@@ -85,7 +90,9 @@ public class SpendingPlanController {
             Spending spending,
             PayeeLookup payeeLookup,
             RecurringPayments recurringPayments,
-            PlanChanges planChanges
+            PlanChanges planChanges,
+            PlanCheckIns planCheckIns,
+            Clock clock
     ) {
         this.planService = planService;
         this.accountRepository = accountRepository;
@@ -95,6 +102,8 @@ public class SpendingPlanController {
         this.payeeLookup = payeeLookup;
         this.recurringPayments = recurringPayments;
         this.planChanges = planChanges;
+        this.planCheckIns = planCheckIns;
+        this.clock = clock;
     }
 
     @GetMapping
@@ -169,7 +178,7 @@ public class SpendingPlanController {
             bucketSorting.planSaved(user.getId(), linesBefore);
             return PlanChangesResponse.from(changes);
         } catch (PlanChanges.OutdatedChangeException e) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "That change is out of date");
+            throw outdated();
         }
     }
 
@@ -188,6 +197,88 @@ public class SpendingPlanController {
                 .orElseThrow(SpendingPlanController::noPlan);
         bucketSorting.planSaved(user.getId(), linesBefore);
         return PlanChangesResponse.from(changes);
+    }
+
+    /**
+     * The month's check-in: every change to the plan, asked about once a month. See
+     * {@link PlanCheckIns}.
+     *
+     * @param month the first of the month it is where the user is
+     */
+    @GetMapping("/check-in")
+    public CheckInResponse getCheckIn(@AuthenticationPrincipal Jwt jwt, @RequestParam("month") LocalDate month) {
+        User user = userService.getOrCreateUser(jwt);
+        return CheckInResponse.from(planCheckIns.find(user.getId(), checkMonth(month))
+                .orElseThrow(SpendingPlanController::noPlan));
+    }
+
+    /** What the plan would leave for guilt-free spending with these answers, without saving them. */
+    @PostMapping("/check-in/preview")
+    public CheckInPreviewResponse previewCheckIn(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestBody CheckInRequest request
+    ) {
+        User user = userService.getOrCreateUser(jwt);
+        List<PlanChanges.Answer> answers = toAnswers(request);
+        try {
+            return new CheckInPreviewResponse(stripZeros(planCheckIns.preview(user.getId(), answers).orElse(null)));
+        } catch (PlanChanges.OutdatedChangeException e) {
+            throw outdated();
+        }
+    }
+
+    /** Applies the answers and is done for the month. Fails with a conflict, changing nothing, when out of date. */
+    @PostMapping("/check-in")
+    public CheckInResponse finishCheckIn(@AuthenticationPrincipal Jwt jwt, @RequestBody CheckInRequest request) {
+        User user = userService.getOrCreateUser(jwt);
+        List<PlanChanges.Answer> answers = toAnswers(request);
+        LocalDate month = checkMonth(request.month());
+        PlanLines linesBefore = linesOf(user);
+        try {
+            PlanCheckIns.CheckIn checkIn = planCheckIns.finish(user.getId(), month, answers)
+                    .orElseThrow(SpendingPlanController::noPlan);
+            bucketSorting.planSaved(user.getId(), linesBefore);
+            return CheckInResponse.from(checkIn);
+        } catch (PlanChanges.OutdatedChangeException | PlanCheckIns.NotOpenException e) {
+            throw outdated();
+        }
+    }
+
+    /** Puts the plan back as it was before the month's check-in, unless it has been changed since. */
+    @PostMapping("/check-in/undo")
+    public CheckInResponse undoCheckIn(@AuthenticationPrincipal Jwt jwt, @RequestBody CheckInRequest request) {
+        User user = userService.getOrCreateUser(jwt);
+        LocalDate month = checkMonth(request == null ? null : request.month());
+        PlanLines linesBefore = linesOf(user);
+        try {
+            PlanCheckIns.CheckIn checkIn = planCheckIns.undo(user.getId(), month)
+                    .orElseThrow(SpendingPlanController::noPlan);
+            bucketSorting.planSaved(user.getId(), linesBefore);
+            return CheckInResponse.from(checkIn);
+        } catch (PlanCheckIns.NotOpenException e) {
+            throw outdated();
+        }
+    }
+
+    private static List<PlanChanges.Answer> toAnswers(CheckInRequest request) {
+        if (request == null || request.answers() == null || request.answers().size() > MAX_ANSWERS) {
+            throw badRequest("At most " + MAX_ANSWERS + " answers are required");
+        }
+        return request.answers().stream().map(SpendingPlanController::toAnswer).toList();
+    }
+
+    /** The user's month, which can be a day ahead of or behind the server's. */
+    private LocalDate checkMonth(LocalDate month) {
+        LocalDate today = LocalDate.now(clock);
+        if (month == null || Stream.of(today.minusDays(1), today, today.plusDays(1))
+                .noneMatch(day -> day.withDayOfMonth(1).equals(month))) {
+            throw badRequest("month must be the first day of this month");
+        }
+        return month;
+    }
+
+    private static ResponseStatusException outdated() {
+        return new ResponseStatusException(HttpStatus.CONFLICT, "That change is out of date");
     }
 
     private PlanLines linesOf(User user) {
@@ -475,6 +566,38 @@ public class SpendingPlanController {
     ) {
     }
 
+    /** {@code answers} isn't needed to undo one. */
+    public record CheckInRequest(
+            @JsonProperty("month") LocalDate month,
+            @JsonProperty("answers") List<ChangeAnswerRequest> answers
+    ) {
+    }
+
+    public record CheckInPreviewResponse(@JsonProperty("guilt_free") BigDecimal guiltFree) {
+    }
+
+    /** See {@link PlanCheckIns.CheckIn}. */
+    public record CheckInResponse(
+            @JsonProperty("month") LocalDate month,
+            @JsonProperty("due") boolean due,
+            @JsonProperty("changes") List<PlanChangeResponse> changes,
+            @JsonProperty("lines") List<LineNameResponse> lines,
+            @JsonProperty("guilt_free") BigDecimal guiltFree,
+            @JsonProperty("can_undo") boolean canUndo
+    ) {
+        static CheckInResponse from(PlanCheckIns.CheckIn checkIn) {
+            return new CheckInResponse(
+                    checkIn.month(),
+                    checkIn.due(),
+                    checkIn.changes().stream().map(PlanChangeResponse::from).toList(),
+                    checkIn.lines().stream()
+                            .map(line -> new LineNameResponse(line.bucket(), line.name()))
+                            .toList(),
+                    stripZeros(checkIn.guiltFree()),
+                    checkIn.canUndo());
+        }
+    }
+
     /** See {@link PlanChanges.Changes}. */
     public record PlanChangesResponse(
             @JsonProperty("on_plan") List<OnPlanResponse> onPlan,
@@ -518,7 +641,8 @@ public class SpendingPlanController {
             @JsonProperty("line_amount") BigDecimal lineAmount,
             @JsonProperty("ended") RecurringPayments.Ended ended,
             @JsonProperty("category") String category,
-            @JsonProperty("category_detailed") String categoryDetailed
+            @JsonProperty("category_detailed") String categoryDetailed,
+            @JsonProperty("since") LocalDate since
     ) {
         static PlanChangeResponse from(PlanChanges.Change change) {
             return new PlanChangeResponse(
@@ -532,7 +656,8 @@ public class SpendingPlanController {
                     stripZeros(change.lineAmount()),
                     change.ended(),
                     change.category(),
-                    change.categoryDetailed());
+                    change.categoryDetailed(),
+                    change.since());
         }
     }
 

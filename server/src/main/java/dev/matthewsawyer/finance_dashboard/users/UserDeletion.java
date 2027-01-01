@@ -37,6 +37,7 @@ public class UserDeletion {
             "DELETE FROM spending_plan_lines WHERE plan_id IN (SELECT id FROM spending_plans WHERE user_id = ?)",
             "DELETE FROM spending_plans WHERE user_id = ?",
             "DELETE FROM plan_bills_seen WHERE user_id = ?",
+            "DELETE FROM plan_check_ins WHERE user_id = ?",
             "DELETE FROM transaction_counting WHERE user_id = ?",
             "DELETE FROM payee_corrections WHERE user_id = ?",
             "DELETE FROM recurring_answers WHERE user_id = ?",

@@ -8,6 +8,7 @@ import {
   type PlanChangesResponse,
   type PlanLineName,
 } from '../api/SpendingPlanService'
+import { formatDay } from '../investments/history'
 import { formatPlanAmount } from './money'
 
 /**
@@ -97,6 +98,8 @@ export function changeTitle(change: PlanChange): string {
       return change.plan_amount == null
         ? `Your pay comes to ${monthly(change.amount)}`
         : `Your pay went ${direction(change)} to ${monthly(change.amount)}`
+    case 'PAY_STOPPED':
+      return 'Your pay seems to have stopped'
   }
 }
 
@@ -114,6 +117,8 @@ export function changeDetail(change: PlanChange): string {
       return change.plan_amount == null
         ? 'Your plan doesn’t have your pay yet'
         : `Your plan has ${planned}`
+    case 'PAY_STOPPED':
+      return `${change.since ? `It last came ${formatDay(change.since)}. ` : ''}Your plan still counts on ${planned} a month`
   }
 }
 
