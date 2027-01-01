@@ -219,30 +219,30 @@ function toTop(to: string) {
   }
 }
 
+/* On phones it floats over the foot of the page, clear of the edges and the home indicator. */
 @media (max-width: 900px) {
   .rail {
     position: fixed;
-    inset: auto 0 0 0;
+    inset: auto 1rem max(0.75rem, calc(env(safe-area-inset-bottom) - 0.5rem));
     z-index: 10;
-    flex-direction: row;
-    justify-content: space-around;
     width: auto;
-    height: calc(var(--app-tabbar-height) + env(safe-area-inset-bottom));
-    padding: 0 0 env(safe-area-inset-bottom);
-    background: color-mix(in srgb, var(--app-canvas) 86%, transparent);
-    border-top: 1px solid var(--app-divider);
-    border-right: 0;
-    backdrop-filter: saturate(180%) blur(20px);
-    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    max-width: 28rem;
+    height: 4rem;
+    margin: 0 auto;
+    padding: 0.375rem;
+    background: var(--app-surface);
+    border: 0;
+    border-radius: 2rem;
+    box-shadow: var(--app-shadow-float);
   }
 
-  .rail-brand {
+  .rail-brand,
+  .rail-indicator {
     display: none;
   }
 
   .rail-items {
     flex-direction: row;
-    justify-content: space-around;
     gap: 0;
   }
 
@@ -257,30 +257,38 @@ function toTop(to: string) {
   }
 
   .rail-item {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 0.25rem auto auto;
-    row-gap: 0.125rem;
-    min-height: 100%;
+    align-content: center;
+    row-gap: 0;
+    height: 100%;
     padding: 0;
+    border-radius: 2rem;
+    transition: background-color 200ms ease;
     -webkit-touch-callout: none;
     user-select: none;
   }
 
-  .rail-indicator {
-    position: static;
-    grid-row: 1;
-    grid-column: 1;
-    width: 1rem;
-    height: 0.25rem;
-    margin: 0 auto;
-    border-radius: 0 0 2px 2px;
+  .rail-item-active {
+    background: var(--app-nav-active);
   }
 
   .rail-icon {
-    height: 1.75rem;
-    grid-row: 2;
-    grid-column: 1;
+    height: 1.625rem;
     transition: scale 200ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  .rail-icon :deep(svg) {
+    width: 1.3125rem;
+    height: 1.3125rem;
+  }
+
+  .rail-item:hover .rail-icon,
+  .rail-item-active .rail-icon {
+    background: none;
+  }
+
+  .rail-item-active .rail-icon :deep(svg) {
+    stroke-width: 2.1;
+    fill: none;
   }
 
   .rail-item:active .rail-icon {
@@ -288,8 +296,23 @@ function toTop(to: string) {
   }
 
   .rail-label {
-    grid-column: 1;
     padding: 0;
+  }
+
+  .rail-item-active .rail-label {
+    font-weight: 600;
+  }
+}
+
+/* The longest name needs more than a fifth of the smallest phones. */
+@media (max-width: 360px) {
+  .rail {
+    right: 0.5rem;
+    left: 0.5rem;
+  }
+
+  .rail-items > li {
+    flex: 1 1 auto;
   }
 }
 </style>

@@ -116,8 +116,9 @@ function goBack() {
     border-bottom: 1px solid var(--app-divider);
     opacity: 0;
     transition: opacity 160ms ease;
-    backdrop-filter: saturate(180%) blur(20px);
+    /* Prefixed first: the build keeps only the prefixed one when it comes last. */
     -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
   }
 
   .title-bar-shown {

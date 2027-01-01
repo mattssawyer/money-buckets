@@ -210,9 +210,9 @@ Amounts always use tabular figures. Balances and transactions show cents, summar
 
 ## Depth and Shape
 
-A card is a sheet of paper on a desk: a crisp 1px ring, a contact shadow and a soft shadow tucked underneath (`--app-shadow-border`, on `.panel`). Popovers float a little higher (`--app-shadow-border-sm`). Nothing else casts a shadow except a tile, which has a small one in its own color. The only blur is behind the phone's tab bar and title bar.
+A card is a sheet of paper on a desk: a crisp 1px ring, a contact shadow and a soft shadow tucked underneath (`--app-shadow-border`, on `.panel`). Popovers float a little higher (`--app-shadow-border-sm`), and the phone's tab bar higher still (`--app-shadow-float`). Nothing else casts a shadow except a tile, which has a small one in its own color. The only blur is behind the phone's title bar.
 
-Corners get rounder with size: 0.5rem for chips and rows, 0.625rem for buttons and fields, 1rem for cards and 1.25rem for the top of a sheet. Payee icons, switches, dots and bars are fully round.
+Corners get rounder with size: 0.5rem for chips and rows, 0.625rem for buttons and fields, 1rem for cards and 1.25rem for the top of a sheet. Payee icons, switches, dots, bars and the phone's tab bar are fully round.
 
 ### Tiles
 A tile (`.tile`) is a 1.5rem rounded square with a white icon, lit from above: a lighter tint at the top down to the color itself, a bright top edge and a small shadow. It never shades toward black, which turns warm colors muddy. Bucket tiles have their bucket's color. Account tiles and the tiles on Home's cards are black. Tiles mark things the user has, so pages and actions keep plain line icons (Lucide, stroke 1.75) and payees keep round ones.
@@ -221,7 +221,7 @@ A tile (`.tile`) is a 1.5rem rounded square with a white icon, lit from above: a
 
 - **Full sidebar** (`MainMenu.vue`): Home, Transactions, Recurring and Investments, then two sections that fold. Plan has the Spending Plan page with the four buckets joined to it by a thin line, each with what's left. Accounts has All accounts with every tracked account joined to it the same way. Settings is at the bottom. Recurring shows how many guesses are waiting, in a black badge.
 - **Everything in the sidebar goes to a page.** Nothing there opens a dialog. What's nested under a page is a place on it: a bucket scrolls to its lines on the Spending Plan, and an account opens its details on Accounts.
-- **Rail and tab bar** (`AppSidebar.vue`): an icon over a label. Transactions and Recurring share one entry, Activity, and are tabs on it. The phone's tab bar has Home, Activity, Plan, Investments and Accounts; Settings is under the avatar. Tapping the current tab goes back to the top.
+- **Rail and tab bar** (`AppSidebar.vue`): an icon over a label. Transactions and Recurring share one entry, Activity, and are tabs on it. On phones the tab bar is a white pill floating over the foot of the page, with Home, Activity, Plan, Investments and Accounts. Every page keeps its name, and the current one is Ink on a soft gray shape and nothing more. Settings is under the avatar. Tapping the current tab goes back to the top.
 - **Page header** (`PageHeader.vue`): the title, its actions and the avatar. On phones the title is large, actions shrink to icons, and a slim bar with the page's name appears once the title scrolls away.
 - **Pages stay open** (`AppFrame.vue`). Going back shows a page as it was left, scroll and all, while it quietly loads again.
 
