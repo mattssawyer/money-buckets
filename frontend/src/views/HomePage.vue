@@ -83,6 +83,7 @@ import {
 } from '../spending/period'
 import { isConfirmedCandidate, withConfirmed } from '../spending/recurring'
 import { refreshSidebar } from '../sidebar'
+import { usePlanChanges } from '../spendingPlan/planChanges'
 
 const RECENT_TRANSACTION_COUNT = 25
 // Home shows the latest few; View all has the rest.
@@ -115,6 +116,15 @@ const candidates = ref<RecurringCandidate[]>([])
 // The candidate whose answer is being saved; answers are saved one at a time.
 const answeringKey = ref<string>()
 const answerError = ref('')
+// Where the recurring payments are on the plan, once the user has confirmed one here.
+const {
+  changes: planChanges,
+  load: loadPlanChanges,
+  answer: answerPlan,
+  undo: undoPlan,
+} = usePlanChanges()
+// Payments confirmed here that went on the plan, which their Undo takes off again.
+const putOnPlan = ref(new Set<string>())
 const spending = ref<SpendingByBucket>()
 // What's left of the plan's guilt-free spending for the card's month, from the server. The plan
 // covers every tracked account, so what's left of it does too, whichever account the card shows.
@@ -669,8 +679,14 @@ async function answerCandidate(candidate: RecurringCandidate, confirmed: boolean
   answerError.value = ''
   setStatus(candidate, confirmed === null ? 'SUGGESTED' : confirmed ? 'CONFIRMED' : 'DISMISSED')
   try {
-    if (confirmed === null) await undoRecurringAnswer(candidate)
-    else await answerRecurringCandidate(candidate, confirmed)
+    if (confirmed === null) {
+      if (putOnPlan.value.has(candidate.stream_id)) await undoPlan(candidate.stream_id, true)
+      putOnPlan.value.delete(candidate.stream_id)
+      await undoRecurringAnswer(candidate)
+    } else {
+      await answerRecurringCandidate(candidate, confirmed)
+      if (confirmed && savedPlan.value) await addToPlan(candidate)
+    }
     void refreshSidebar()
   } catch {
     if (disposed) return
@@ -679,6 +695,31 @@ async function answerCandidate(candidate: RecurringCandidate, confirmed: boolean
   } finally {
     if (!disposed) answeringKey.value = undefined
   }
+}
+
+/** A confirmed bill goes on the plan; pay is suggested there instead, for the user to take. */
+async function addToPlan(candidate: RecurringCandidate) {
+  if (candidate.is_inflow) return
+  try {
+    if (await answerPlan([{ id: candidate.stream_id, type: 'ADD', accepted: true }])) {
+      if (planPlace(candidate)) putOnPlan.value.add(candidate.stream_id)
+    }
+  } catch {
+    answerError.value = `${recurringLabel(candidate)} repeats, but we couldn’t add it to your plan.`
+    void loadPlanChanges()
+  }
+}
+
+/** The plan line a payment is on, as far as Home knows. */
+function planPlace(stream: RecurringStream) {
+  return planChanges.value?.on_plan.find((place) => place.stream_id === stream.stream_id)
+}
+
+/** Whether a bill confirmed here is waiting for the user to say which line it goes on. */
+function needsPlanLine(stream: RecurringStream) {
+  return planChanges.value?.changes.some(
+    (change) => change.id === stream.stream_id && change.type === 'ADD',
+  )
 }
 
 function setStatus(candidate: RecurringCandidate, status: RecurringCandidate['status']) {
@@ -1456,7 +1497,18 @@ async function openPlaidLink() {
                         soon(stream)!.text
                       }}</span>
                       <template v-if="isConfirmedCandidate(stream)">
-                        · Confirmed by you ·
+                        ·
+                        <template v-if="planPlace(stream)">
+                          In your plan under {{ planPlace(stream)!.line }}
+                        </template>
+                        <RouterLink
+                          v-else-if="needsPlanLine(stream)"
+                          class="candidate-undo hit-area"
+                          to="/recurring"
+                          >Add to your plan</RouterLink
+                        >
+                        <template v-else>Confirmed by you</template>
+                        ·
                         <button
                           type="button"
                           class="candidate-undo hit-area"
@@ -1485,7 +1537,11 @@ async function openPlaidLink() {
                     <h3 id="candidates-heading" class="candidates-heading">Possibly recurring</h3>
                     <InfoTip
                       label="About possibly recurring"
-                      text="These have come up more than once, but not enough times to be sure they repeat."
+                      :text="
+                        savedPlan
+                          ? 'These have come up more than once, but not enough times to be sure they repeat. Yes adds a bill to your spending plan.'
+                          : 'These have come up more than once, but not enough times to be sure they repeat.'
+                      "
                     />
                   </div>
                   <ul class="candidates-list">

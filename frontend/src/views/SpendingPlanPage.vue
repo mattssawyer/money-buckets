@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ArrowRight, CloudOff, Pencil, Wallet } from '@lucide/vue'
+import { CloudOff, Pencil } from '@lucide/vue'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import PageHeader from '../components/PageHeader.vue'
+import PlanChangesCard from '../components/PlanChangesCard.vue'
+import PlanStart from '../components/PlanStart.vue'
 import SkeletonCard from '../components/SkeletonCard.vue'
 import SkeletonRows from '../components/SkeletonRows.vue'
 import SpendingPlanOverview from '../components/SpendingPlanOverview.vue'
@@ -73,6 +75,13 @@ async function loadSpending() {
 /** Loads the plan again behind what's on screen, which stays if that fails. */
 async function refresh() {
   if (loadError.value) return loadPlan()
+  void changes.value?.refresh()
+  void start.value?.refresh()
+  await reload()
+}
+defineExpose({ refresh })
+
+async function reload() {
   try {
     const [saved] = await Promise.all([getSpendingPlan(), loadSpending()])
     savedPlan.value = saved ? fromSaved(saved) : null
@@ -80,11 +89,24 @@ async function refresh() {
     // The plan on screen is still the last answer.
   }
 }
-defineExpose({ refresh })
+
+/** A change was taken from the card of changes, which can put payees on other lines too. */
+function onPlanChanged() {
+  void reload()
+  void refreshSidebar()
+}
+
+/** With the card of changes gone, the keyboard goes on from the plan below it. */
+function afterChanges() {
+  page.value?.querySelector<HTMLElement>('.edit-button')?.focus()
+}
 
 const route = useRoute()
 const router = useRouter()
 const overview = useTemplateRef('overview')
+const changes = useTemplateRef('changes')
+const start = useTemplateRef('start')
+const page = useTemplateRef<HTMLElement>('page')
 
 // The sidebar's buckets link to their part of the page, which is there once the plan has loaded.
 watch(
@@ -118,11 +140,12 @@ function onSaved(plan: SavedPlan) {
   // Saving can put payees on other lines.
   void loadSpending()
   void refreshSidebar()
+  void changes.value?.refresh()
 }
 </script>
 
 <template>
-  <div class="page">
+  <div ref="page" class="page">
     <main class="spending-plan-page page-scroller" aria-labelledby="spending-plan-heading">
       <PageHeader title="Spending Plan" heading-id="spending-plan-heading">
         <Button
@@ -164,40 +187,21 @@ function onSaved(plan: SavedPlan) {
         </div>
       </section>
 
-      <SpendingPlanOverview
-        v-else-if="savedPlan"
-        ref="overview"
-        :plan="savedPlan"
-        :spending="spending"
-        :spending-failed="spendingFailed"
-        @edit-buffer="openDialog('edit', true)"
-        @start-over="openDialog('setup')"
-        @retry-spending="loadSpending"
-        @open-transactions="openTransactions"
-      />
+      <template v-else-if="savedPlan">
+        <PlanChangesCard ref="changes" @changed="onPlanChanged" @done="afterChanges" />
+        <SpendingPlanOverview
+          ref="overview"
+          :plan="savedPlan"
+          :spending="spending"
+          :spending-failed="spendingFailed"
+          @edit-buffer="openDialog('edit', true)"
+          @start-over="openDialog('setup')"
+          @retry-spending="loadSpending"
+          @open-transactions="openTransactions"
+        />
+      </template>
 
-      <section v-else class="panel plan-prompt" aria-labelledby="plan-prompt-heading">
-        <div class="plan-prompt-content">
-          <div class="plan-icon" aria-hidden="true">
-            <Wallet :size="24" :stroke-width="1.75" />
-          </div>
-          <h2 id="plan-prompt-heading">Create your spending plan</h2>
-          <p>
-            Decide how much of your income goes toward fixed costs, investments, and savings. The
-            rest is yours to spend guilt-free.
-          </p>
-          <Button
-            label="Get started"
-            icon-pos="right"
-            aria-haspopup="dialog"
-            @click="openDialog('setup')"
-          >
-            <template #icon="{ class: iconClass }">
-              <ArrowRight :class="iconClass" :size="16" :stroke-width="1.75" aria-hidden="true" />
-            </template>
-          </Button>
-        </div>
-      </section>
+      <PlanStart v-else ref="start" @start="openDialog('setup')" />
     </main>
 
     <SpendingPlanDialog

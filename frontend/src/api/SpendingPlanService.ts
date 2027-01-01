@@ -29,6 +29,8 @@ export interface SpendingPlanRequest {
   /** Percent of fixed costs added on top; the server defaults it to 15 when left out. */
   fixed_cost_buffer_percent: number
   lines: SpendingPlanLinePayload[]
+  /** When saving, the bills the editor offered, so ones left out aren't suggested again. */
+  offered_stream_ids?: string[]
 }
 
 export type PlanStatus = 'below' | 'within' | 'above'
@@ -97,6 +99,96 @@ export async function evaluateSpendingPlan(
   plan: SpendingPlanRequest,
 ): Promise<PlanEvaluationResponse> {
   const { data } = await apiClient.post<PlanEvaluationResponse>('/spending-plan/evaluate', plan)
+  return data
+}
+
+/** What a change goes by in place of a stream id when it's the plan's take-home pay. */
+export const TAKE_HOME_CHANGE = 'take-home'
+
+/**
+ * A suggested change to the saved plan: a bill that isn't on it (ADD), costs something else now
+ * (AMOUNT) or ended (REMOVE), or take-home pay that's different (PAY). Amounts are per month.
+ */
+export interface PlanChange {
+  /** The payment's stream id, or TAKE_HOME_CHANGE. */
+  id: string
+  type: 'ADD' | 'AMOUNT' | 'REMOVE' | 'PAY'
+  /** Null for pay. */
+  name: string | null
+  /** Where the bill is or would go; null when the user has to choose. */
+  bucket: SpendingPlanBucket | null
+  line: string | null
+  /** Null when it ended. */
+  amount: number | null
+  plan_amount: number | null
+  /** For a bill to add, the amount its line already has, which the bill comes out of. */
+  line_amount: number | null
+  /** Why a bill would come off. */
+  ended: 'STOPPED' | 'DISMISSED' | null
+  category: string | null
+  category_detailed: string | null
+}
+
+export interface PlanLineName {
+  bucket: SpendingPlanBucket
+  name: string
+}
+
+/** How the saved plan compares to the payments that count as recurring. */
+export interface PlanChangesResponse {
+  /** The line each recurring payment is on, for the ones on the plan. */
+  on_plan: { stream_id: string; bucket: SpendingPlanBucket; line: string }[]
+  changes: PlanChange[]
+  /** The plan's lines, for choosing where a bill goes. */
+  lines: PlanLineName[]
+}
+
+export interface PlanChangeAnswer {
+  id: string
+  type: PlanChange['type']
+  accepted: boolean
+  /** What the user was shown, so the plan never takes an amount they haven't seen. */
+  amount?: number | null
+  /** With line, where to put a bill instead of where it was suggested. */
+  bucket?: SpendingPlanBucket
+  line?: string
+}
+
+/** What could change on the saved plan, or null if the user hasn't saved one. */
+export async function getPlanChanges(): Promise<PlanChangesResponse | null> {
+  try {
+    const { data } = await apiClient.get<PlanChangesResponse>('/spending-plan/changes')
+    return data
+  } catch (error) {
+    if (isAxiosError(error) && error.response?.status === 404) return null
+    throw error
+  }
+}
+
+/**
+ * Makes the accepted changes and stops suggesting the others, or does none of it: 'outdated'
+ * when one isn't what the user was shown any more.
+ */
+export async function answerPlanChanges(
+  answers: PlanChangeAnswer[],
+): Promise<PlanChangesResponse | 'outdated'> {
+  try {
+    const { data } = await apiClient.post<PlanChangesResponse>('/spending-plan/changes/answers', {
+      answers,
+    })
+    return data
+  } catch (error) {
+    if (isAxiosError(error) && error.response?.status === 409) return 'outdated'
+    throw error
+  }
+}
+
+/** Suggests a change again after it was answered, and with `added` takes the bill off the plan. */
+export async function undoPlanChange(id: string, added: boolean): Promise<PlanChangesResponse> {
+  const { data } = await apiClient.post<PlanChangesResponse>('/spending-plan/changes/undo', {
+    id,
+    added,
+  })
   return data
 }
 

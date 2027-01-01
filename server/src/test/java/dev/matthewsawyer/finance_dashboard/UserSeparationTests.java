@@ -137,6 +137,9 @@ class UserSeparationTests {
             "POST /spending-plan/evaluate",
             "GET /spending-plan/guilt-free-left",
             "GET /spending-plan/suggestions",
+            "GET /spending-plan/changes",
+            "POST /spending-plan/changes/answers",
+            "POST /spending-plan/changes/undo",
             "GET /spending-plan/spending-history",
             "GET /spending-plan/line-defaults",
             "PUT /payees/corrections",
@@ -284,6 +287,7 @@ class UserSeparationTests {
                 "/investments/history",
                 "/spending-plan",
                 "/spending-plan/suggestions",
+                "/spending-plan/changes",
                 "/spending-plan/suggestions?new_plan=true");
     }
 
@@ -295,7 +299,7 @@ class UserSeparationTests {
 
         // Bob has no plan of his own to show.
         String bobSees = body(as(BOB, HttpMethod.GET, path),
-                path.equals("/spending-plan") ? status().isNotFound() : status().isOk());
+                Set.of("/spending-plan", "/spending-plan/changes").contains(path) ? status().isNotFound() : status().isOk());
 
         assertFalse(bobSees.contains("alice"), "Bob saw Alice's data at " + path + ": " + bobSees);
     }
@@ -370,6 +374,24 @@ class UserSeparationTests {
         PlaidAccount account = accounts.findByAccountIdAndUserId(ACCOUNT, aliceId).orElseThrow();
         assertTrue(account.tracksSpending());
         assertEquals(100, account.getSharePercent());
+    }
+
+    @Test
+    void doesNotLetBobAnswerChangesToAlicesPlan() throws Exception {
+        mockMvc.perform(as(BOB, HttpMethod.PUT, "/spending-plan").content("{\"take_home\": 1, \"lines\": []}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(as(BOB, HttpMethod.POST, "/spending-plan/changes/answers").content("""
+                        {"answers": [{"id": "alice-stream", "type": "ADD", "accepted": true,
+                                      "bucket": "FIXED_COSTS", "line": "Phone"}]}"""))
+                .andExpect(status().isConflict());
+        String undone = body(as(BOB, HttpMethod.POST, "/spending-plan/changes/undo")
+                .content("{\"id\": \"alice-stream\", \"added\": true}"), status().isOk());
+
+        assertFalse(undone.contains("alice"));
+        assertEquals(1, plans.findByUserId(aliceId).orElseThrow().getLines().size());
+        assertTrue(body(as(ALICE, HttpMethod.GET, "/spending-plan/changes"), status().isOk())
+                .contains("alice-stream"));
     }
 
     @Test

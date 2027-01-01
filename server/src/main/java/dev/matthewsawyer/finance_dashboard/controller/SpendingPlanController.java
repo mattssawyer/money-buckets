@@ -9,6 +9,7 @@ import dev.matthewsawyer.finance_dashboard.model.SpendingPlanLine;
 import dev.matthewsawyer.finance_dashboard.model.User;
 import dev.matthewsawyer.finance_dashboard.payees.PayeeLookup;
 import dev.matthewsawyer.finance_dashboard.model.RecurringKind;
+import dev.matthewsawyer.finance_dashboard.plan.PlanChanges;
 import dev.matthewsawyer.finance_dashboard.plan.PlanEvaluation;
 import dev.matthewsawyer.finance_dashboard.plan.PlanSuggestions;
 import dev.matthewsawyer.finance_dashboard.plan.SpendingHistory;
@@ -55,6 +56,8 @@ public class SpendingPlanController {
     static final int MAX_LINES = 100;
     static final int MAX_ITEMS_PER_LINE = 100;
     static final int MAX_NAME_LENGTH = 255;
+    /** The most changes answered, or bills offered, at once. */
+    static final int MAX_ANSWERS = 500;
     /** NUMERIC(19, 4) holds 15 digits before the decimal point. */
     static final BigDecimal MAX_AMOUNT = new BigDecimal("1e15");
     static final BigDecimal MAX_PERCENT = new BigDecimal("100");
@@ -72,6 +75,7 @@ public class SpendingPlanController {
     private final Spending spending;
     private final PayeeLookup payeeLookup;
     private final RecurringPayments recurringPayments;
+    private final PlanChanges planChanges;
 
     public SpendingPlanController(
             SpendingPlanService planService,
@@ -80,7 +84,8 @@ public class SpendingPlanController {
             UserService userService,
             Spending spending,
             PayeeLookup payeeLookup,
-            RecurringPayments recurringPayments
+            RecurringPayments recurringPayments,
+            PlanChanges planChanges
     ) {
         this.planService = planService;
         this.accountRepository = accountRepository;
@@ -89,6 +94,7 @@ public class SpendingPlanController {
         this.spending = spending;
         this.payeeLookup = payeeLookup;
         this.recurringPayments = recurringPayments;
+        this.planChanges = planChanges;
     }
 
     @GetMapping
@@ -116,11 +122,99 @@ public class SpendingPlanController {
         BigDecimal bufferPercent = checkBufferPercent(request.fixedCostBufferPercent());
         List<SpendingPlanLine> lines = toLines(request.lines(), grossPay);
 
-        PlanLines linesBefore = planService.find(user.getId(), PlanLines::of).orElse(PlanLines.NONE);
+        List<String> offered = Objects.requireNonNullElse(request.offeredStreamIds(), List.of());
+        if (offered.size() > MAX_ANSWERS) {
+            throw badRequest("offered_stream_ids can have at most " + MAX_ANSWERS);
+        }
+
+        PlanLines linesBefore = linesOf(user);
+        PlanChanges.Before before = planService.find(user.getId(), PlanChanges.Before::of)
+                .orElse(PlanChanges.Before.NOTHING);
         SpendingPlanResponse saved = planService.save(
                 user.getId(), accountId, takeHome, grossPay, bufferPercent, lines, SpendingPlanResponse::from);
+        planChanges.planSaved(user.getId(), before, offered);
         bucketSorting.planSaved(user.getId(), linesBefore);
         return saved;
+    }
+
+    /**
+     * How the saved plan compares to the payments that count as recurring: which of them are on
+     * it, and the changes to suggest. See {@link PlanChanges}.
+     */
+    @GetMapping("/changes")
+    public PlanChangesResponse getPlanChanges(@AuthenticationPrincipal Jwt jwt) {
+        User user = userService.getOrCreateUser(jwt);
+        return PlanChangesResponse.from(planChanges.find(user.getId()).orElseThrow(SpendingPlanController::noPlan));
+    }
+
+    /**
+     * Makes the changes the user accepted and stops suggesting the ones they ignored, all
+     * together. Fails with a conflict, changing nothing, when one isn't what the user was shown.
+     */
+    @PostMapping("/changes/answers")
+    public PlanChangesResponse answerPlanChanges(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestBody ChangeAnswersRequest request
+    ) {
+        User user = userService.getOrCreateUser(jwt);
+        if (request == null || request.answers() == null || request.answers().isEmpty()
+                || request.answers().size() > MAX_ANSWERS) {
+            throw badRequest("Between 1 and " + MAX_ANSWERS + " answers are required");
+        }
+        List<PlanChanges.Answer> answers = request.answers().stream().map(SpendingPlanController::toAnswer).toList();
+        PlanLines linesBefore = linesOf(user);
+        try {
+            PlanChanges.Changes changes = planChanges.answer(user.getId(), answers)
+                    .orElseThrow(SpendingPlanController::noPlan);
+            bucketSorting.planSaved(user.getId(), linesBefore);
+            return PlanChangesResponse.from(changes);
+        } catch (PlanChanges.OutdatedChangeException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "That change is out of date");
+        }
+    }
+
+    /** Suggests a change again after it was answered, and with {@code added} takes the bill off. */
+    @PostMapping("/changes/undo")
+    public PlanChangesResponse undoPlanChange(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestBody UndoChangeRequest request
+    ) {
+        User user = userService.getOrCreateUser(jwt);
+        if (request == null) {
+            throw badRequest("id is required");
+        }
+        PlanLines linesBefore = linesOf(user);
+        PlanChanges.Changes changes = planChanges.undo(user.getId(), checkId(request.id()), request.added())
+                .orElseThrow(SpendingPlanController::noPlan);
+        bucketSorting.planSaved(user.getId(), linesBefore);
+        return PlanChangesResponse.from(changes);
+    }
+
+    private PlanLines linesOf(User user) {
+        return planService.find(user.getId(), PlanLines::of).orElse(PlanLines.NONE);
+    }
+
+    private static ResponseStatusException noPlan() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "No spending plan saved");
+    }
+
+    private static PlanChanges.Answer toAnswer(ChangeAnswerRequest answer) {
+        if (answer == null || answer.type() == null || answer.accepted() == null) {
+            throw badRequest("Each answer needs a type and accepted");
+        }
+        String line = blankToNull(answer.line());
+        if ((answer.bucket() == null) != (line == null)) {
+            throw badRequest("bucket and line go together");
+        }
+        return new PlanChanges.Answer(checkId(answer.id()), answer.type(), answer.accepted(),
+                checkAmount(answer.amount(), "amount"), answer.bucket(), line == null ? null : checkName(line));
+    }
+
+    private static String checkId(String id) {
+        if (id == null || id.isBlank() || id.length() > MAX_NAME_LENGTH) {
+            throw badRequest("id is required");
+        }
+        return id;
     }
 
     /**
@@ -355,8 +449,91 @@ public class SpendingPlanController {
             @JsonProperty("take_home") BigDecimal takeHome,
             @JsonProperty("gross_pay") BigDecimal grossPay,
             @JsonProperty("fixed_cost_buffer_percent") BigDecimal fixedCostBufferPercent,
-            @JsonProperty("lines") List<LineRequest> lines
+            @JsonProperty("lines") List<LineRequest> lines,
+            /** The recurring bills the editor offered, so ones left out aren't suggested again. */
+            @JsonProperty("offered_stream_ids") List<String> offeredStreamIds
     ) {
+    }
+
+    public record ChangeAnswersRequest(@JsonProperty("answers") List<ChangeAnswerRequest> answers) {
+    }
+
+    /** See {@link PlanChanges.Answer}. */
+    public record ChangeAnswerRequest(
+            @JsonProperty("id") String id,
+            @JsonProperty("type") PlanChanges.Type type,
+            @JsonProperty("accepted") Boolean accepted,
+            @JsonProperty("amount") BigDecimal amount,
+            @JsonProperty("bucket") SpendingPlanBucket bucket,
+            @JsonProperty("line") String line
+    ) {
+    }
+
+    public record UndoChangeRequest(
+            @JsonProperty("id") String id,
+            @JsonProperty("added") boolean added
+    ) {
+    }
+
+    /** See {@link PlanChanges.Changes}. */
+    public record PlanChangesResponse(
+            @JsonProperty("on_plan") List<OnPlanResponse> onPlan,
+            @JsonProperty("changes") List<PlanChangeResponse> changes,
+            @JsonProperty("lines") List<LineNameResponse> lines
+    ) {
+        static PlanChangesResponse from(PlanChanges.Changes changes) {
+            return new PlanChangesResponse(
+                    changes.onPlan().stream()
+                            .map(each -> new OnPlanResponse(each.streamId(), each.bucket(), each.line()))
+                            .toList(),
+                    changes.changes().stream().map(PlanChangeResponse::from).toList(),
+                    changes.lines().stream()
+                            .map(line -> new LineNameResponse(line.bucket(), line.name()))
+                            .toList());
+        }
+    }
+
+    public record OnPlanResponse(
+            @JsonProperty("stream_id") String streamId,
+            @JsonProperty("bucket") SpendingPlanBucket bucket,
+            @JsonProperty("line") String line
+    ) {
+    }
+
+    public record LineNameResponse(
+            @JsonProperty("bucket") SpendingPlanBucket bucket,
+            @JsonProperty("name") String name
+    ) {
+    }
+
+    /** See {@link PlanChanges.Change}. */
+    public record PlanChangeResponse(
+            @JsonProperty("id") String id,
+            @JsonProperty("type") PlanChanges.Type type,
+            @JsonProperty("name") String name,
+            @JsonProperty("bucket") SpendingPlanBucket bucket,
+            @JsonProperty("line") String line,
+            @JsonProperty("amount") BigDecimal amount,
+            @JsonProperty("plan_amount") BigDecimal planAmount,
+            @JsonProperty("line_amount") BigDecimal lineAmount,
+            @JsonProperty("ended") RecurringPayments.Ended ended,
+            @JsonProperty("category") String category,
+            @JsonProperty("category_detailed") String categoryDetailed
+    ) {
+        static PlanChangeResponse from(PlanChanges.Change change) {
+            return new PlanChangeResponse(
+                    change.id(),
+                    change.type(),
+                    change.name(),
+                    change.bucket(),
+                    change.line(),
+                    stripZeros(change.amount()),
+                    stripZeros(change.planAmount()),
+                    stripZeros(change.lineAmount()),
+                    change.ended(),
+                    change.category(),
+                    change.categoryDetailed());
+        }
     }
 
     public record LineRequest(

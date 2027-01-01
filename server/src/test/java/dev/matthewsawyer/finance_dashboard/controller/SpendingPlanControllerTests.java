@@ -21,6 +21,7 @@ import dev.matthewsawyer.finance_dashboard.model.SpendingPlanItem;
 import dev.matthewsawyer.finance_dashboard.recurring.RecurringCandidate;
 import dev.matthewsawyer.finance_dashboard.recurring.RecurringCandidates;
 import dev.matthewsawyer.finance_dashboard.recurring.RecurringPayees;
+import dev.matthewsawyer.finance_dashboard.plan.PlanChanges;
 import dev.matthewsawyer.finance_dashboard.recurring.RecurringPayments;
 import dev.matthewsawyer.finance_dashboard.repository.PlaidRecurringStreamRepository;
 import dev.matthewsawyer.finance_dashboard.spending.TrackedAccounts;
@@ -109,6 +110,7 @@ class SpendingPlanControllerTests {
     @Mock
     private RecurringCandidates recurringCandidates;
 
+    @Mock private PlanChanges planChanges;
     private SpendingPlanController controller;
     private Jwt jwt;
 
@@ -118,7 +120,8 @@ class SpendingPlanControllerTests {
                 streamRepository, new TrackedAccounts(accountRepository), recurringPayees, recurringCandidates,
                 Clock.fixed(Instant.parse("2026-10-10T12:00:00Z"), ZoneOffset.UTC));
         controller = new SpendingPlanController(
-                planService, accountRepository, bucketSorting, userService, spending, payeeLookup, recurringPayments);
+                planService, accountRepository, bucketSorting, userService, spending, payeeLookup, recurringPayments,
+                planChanges);
         jwt = Jwt.withTokenValue("token").header("alg", "none").subject("user_123").build();
         User user = new User("user_123");
         ReflectionTestUtils.setField(user, "id", USER_ID);
@@ -160,7 +163,7 @@ class SpendingPlanControllerTests {
                                 new ItemRequest("Netflix", new BigDecimal("15.49"), "stream-netflix"),
                                 new ItemRequest(null, null, " "))),
                         new LineRequest(SpendingPlanBucket.INVESTMENTS, "401(k)",
-                                new BigDecimal("600.0000"), true, new BigDecimal("7.5"), null))));
+                                new BigDecimal("600.0000"), true, new BigDecimal("7.5"), null)), null));
 
         assertEquals("Subscriptions", lines.getValue().get(0).getName());
         assertEquals("", lines.getValue().get(0).getItems().get(1).getName());
@@ -186,7 +189,7 @@ class SpendingPlanControllerTests {
                 new SpendingPlanResponse(null, null, null, SpendingPlan.DEFAULT_BUFFER_PERCENT, List.of(), Instant.now(), null));
 
         // A plan saved without a buffer gets the default 15%.
-        controller.saveSpendingPlan(jwt, new SpendingPlanRequest("", null, null, null, null));
+        controller.saveSpendingPlan(jwt, new SpendingPlanRequest("", null, null, null, null, null));
 
         verifyNoInteractions(accountRepository);
     }
@@ -206,7 +209,7 @@ class SpendingPlanControllerTests {
                 anyList(), any())).thenReturn(
                 new SpendingPlanResponse(null, null, null, SpendingPlan.DEFAULT_BUFFER_PERCENT, List.of(), Instant.now(), null));
 
-        controller.saveSpendingPlan(jwt, new SpendingPlanRequest(null, null, null, null, List.of()));
+        controller.saveSpendingPlan(jwt, new SpendingPlanRequest(null, null, null, null, List.of(), null));
 
         verify(bucketSorting).planSaved(USER_ID, linesBefore);
     }
@@ -215,13 +218,13 @@ class SpendingPlanControllerTests {
     void rejectsAnAccountTheUserDoesNotOwn() {
         when(accountRepository.existsByAccountIdAndUserId("someone-elses", USER_ID)).thenReturn(false);
 
-        assertBadRequest(new SpendingPlanRequest("someone-elses", null, null, null, List.of()));
+        assertBadRequest(new SpendingPlanRequest("someone-elses", null, null, null, List.of(), null));
         verifyNoInteractions(planService);
     }
 
     @Test
     void rejectsNegativeAndOversizedAmounts() {
-        assertBadRequest(new SpendingPlanRequest(null, new BigDecimal("-1"), null, null, List.of()));
+        assertBadRequest(new SpendingPlanRequest(null, new BigDecimal("-1"), null, null, List.of(), null));
         assertBadRequest(planWith(new LineRequest(SpendingPlanBucket.SAVINGS, "Gifts",
                 new BigDecimal("1e15"), false, null, List.of())));
         assertBadRequest(planWith(new LineRequest(SpendingPlanBucket.SAVINGS, "Gifts", null, false, null,
@@ -230,8 +233,8 @@ class SpendingPlanControllerTests {
 
     @Test
     void keepsTheBufferBetweenZeroAndOneHundredPercent() {
-        assertBadRequest(new SpendingPlanRequest(null, null, null, new BigDecimal("-1"), List.of()));
-        assertBadRequest(new SpendingPlanRequest(null, null, null, new BigDecimal("100.01"), List.of()));
+        assertBadRequest(new SpendingPlanRequest(null, null, null, new BigDecimal("-1"), List.of(), null));
+        assertBadRequest(new SpendingPlanRequest(null, null, null, new BigDecimal("100.01"), List.of(), null));
     }
 
     @Test
@@ -249,7 +252,7 @@ class SpendingPlanControllerTests {
 
         controller.saveSpendingPlan(jwt, new SpendingPlanRequest(null, null, new BigDecimal("8000"), null,
                 List.of(new LineRequest(SpendingPlanBucket.INVESTMENTS, "401(k)",
-                        new BigDecimal("1"), true, new BigDecimal("6.125"), List.of()))));
+                        new BigDecimal("1"), true, new BigDecimal("6.125"), List.of())), null));
 
         // Keep the entered precision and derive the dollar amount from it.
         SpendingPlanLine line = lines.getValue().get(0);
@@ -261,10 +264,10 @@ class SpendingPlanControllerTests {
     void needsGrossPayForAPercentOfIt() {
         assertBadRequest(new SpendingPlanRequest(null, null, null, null, List.of(
                 new LineRequest(SpendingPlanBucket.INVESTMENTS, "401(k)",
-                        new BigDecimal("480"), true, new BigDecimal("6"), List.of()))));
+                        new BigDecimal("480"), true, new BigDecimal("6"), List.of())), null));
         assertBadRequest(new SpendingPlanRequest(null, null, BigDecimal.ZERO, null, List.of(
                 new LineRequest(SpendingPlanBucket.INVESTMENTS, "401(k)",
-                        new BigDecimal("480"), true, new BigDecimal("6"), List.of()))));
+                        new BigDecimal("480"), true, new BigDecimal("6"), List.of())), null));
     }
 
     @Test
@@ -275,7 +278,7 @@ class SpendingPlanControllerTests {
                 null, true, new BigDecimal("5"), List.of(new ItemRequest("Match", BigDecimal.ONE, null)))));
         assertBadRequest(planWith(new LineRequest(SpendingPlanBucket.INVESTMENTS, "401(k)",
                 null, true, new BigDecimal("100.01"), List.of())));
-        assertBadRequest(new SpendingPlanRequest(null, null, new BigDecimal("-1"), null, List.of()));
+        assertBadRequest(new SpendingPlanRequest(null, null, new BigDecimal("-1"), null, List.of(), null));
     }
 
     @Test
@@ -289,7 +292,7 @@ class SpendingPlanControllerTests {
     void capsHowManyLinesAndItemsAPlanCanHave() {
         LineRequest line = new LineRequest(SpendingPlanBucket.SAVINGS, "Gifts", null, false, null, List.of());
         assertBadRequest(new SpendingPlanRequest(null, null, null, null,
-                Collections.nCopies(SpendingPlanController.MAX_LINES + 1, line)));
+                Collections.nCopies(SpendingPlanController.MAX_LINES + 1, line), null));
         assertBadRequest(planWith(new LineRequest(SpendingPlanBucket.SAVINGS, "Gifts", null, false, null,
                 Collections.nCopies(SpendingPlanController.MAX_ITEMS_PER_LINE + 1,
                         new ItemRequest("Gift", BigDecimal.ONE, null)))));
@@ -338,7 +341,7 @@ class SpendingPlanControllerTests {
                         // The amount sent is ignored: 6% of 8,000 gross pay is 480.
                         new LineRequest(SpendingPlanBucket.INVESTMENTS, "401(k)",
                                 new BigDecimal("1"), true, new BigDecimal("6"), List.of()),
-                        new LineRequest(SpendingPlanBucket.SAVINGS, "Gifts", new BigDecimal("1200"), false, null, List.of()))));
+                        new LineRequest(SpendingPlanBucket.SAVINGS, "Gifts", new BigDecimal("1200"), false, null, List.of())), null));
 
         assertEquals("480", evaluation.fromPaycheck().toPlainString());
         assertEquals("3480", evaluation.planIncome().toPlainString());
@@ -352,7 +355,7 @@ class SpendingPlanControllerTests {
     void treatsABlankBufferAsNoBufferWhenEvaluating() {
         PlanEvaluationResponse evaluation = controller.evaluateSpendingPlan(jwt, new SpendingPlanRequest(
                 null, null, null, null, List.of(
-                        new LineRequest(SpendingPlanBucket.FIXED_COSTS, "Rent", new BigDecimal("2000"), false, null, List.of()))));
+                        new LineRequest(SpendingPlanBucket.FIXED_COSTS, "Rent", new BigDecimal("2000"), false, null, List.of())), null));
 
         assertEquals("0", evaluation.buffer().toPlainString());
         assertNull(evaluation.guiltFree().amount());
@@ -688,6 +691,6 @@ class SpendingPlanControllerTests {
     }
 
     private static SpendingPlanRequest planWith(LineRequest line) {
-        return new SpendingPlanRequest(null, null, null, null, List.of(line));
+        return new SpendingPlanRequest(null, null, null, null, List.of(line), null);
     }
 }

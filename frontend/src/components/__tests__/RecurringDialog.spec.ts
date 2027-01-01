@@ -140,7 +140,7 @@ describe('recurring dialog', () => {
     await flushPromises()
 
     expect(guesses(wrapper)).toEqual(['Does Cursor repeat?'])
-    expect(wrapper.get('.guesses .meta').text()).toBe('-$20.00 · Looks monthly')
+    expect(wrapper.get('.guesses .detail').text()).toBe('-$20.00 · Looks monthly')
     // Soonest first.
     expect(repeating(wrapper)).toEqual(['Alabama Power', 'Sterling Group'])
     expect(ruledOut(wrapper)).toBe('Not recurring (1)')

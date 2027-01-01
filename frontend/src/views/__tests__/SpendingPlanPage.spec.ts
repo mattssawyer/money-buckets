@@ -3,16 +3,29 @@ import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/t
 import PrimeVue from 'primevue/config'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import SpendingPlanPage from '../SpendingPlanPage.vue'
-import { getSpendingPlan, type SpendingPlanResponse } from '../../api/SpendingPlanService'
-import { getSpendingByBucket, getTransactions, type SpendingByBucket } from '../../api/PlaidService'
+import {
+  getPlanChanges,
+  getPlanSuggestions,
+  getSpendingPlan,
+  type SpendingPlanResponse,
+} from '../../api/SpendingPlanService'
+import {
+  getSpendingByBucket,
+  getTransactions,
+  type RecurringStream,
+  type SpendingByBucket,
+} from '../../api/PlaidService'
 import { evaluationResponse } from '../../spendingPlan/__tests__/evaluationFixture'
 import { periodRange } from '../../spending/period'
+import { fakeSuggestions } from '../../components/__tests__/fakePlanSuggestions'
 import { fromEvaluation } from '../../spendingPlan/savedPlan'
 
 vi.mock('../../components/UserMenu.vue', () => ({ default: { template: '<div />' } }))
 
 vi.mock('../../api/SpendingPlanService', () => ({
   getSpendingPlan: vi.fn<() => void>(),
+  getPlanChanges: vi.fn<() => void>(),
+  getPlanSuggestions: vi.fn<() => void>(),
 }))
 
 vi.mock('../../api/PlaidService', async (original) => ({
@@ -113,11 +126,72 @@ function button(wrapper: VueWrapper, label: string) {
 beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(getSpendingPlan).mockResolvedValue(null)
+  vi.mocked(getPlanChanges).mockResolvedValue({ on_plan: [], changes: [], lines: [] })
+  vi.mocked(getPlanSuggestions).mockResolvedValue(fakeSuggestions([]))
   vi.mocked(getSpendingByBucket).mockResolvedValue(spending)
   vi.mocked(getTransactions).mockResolvedValue([])
 })
 
+const netflix = {
+  stream_id: 'netflix',
+  merchant_name: 'Netflix',
+  amount: 17.99,
+  iso_currency_code: 'USD',
+  frequency: 'MONTHLY',
+  is_inflow: false,
+  share_percent: 100,
+  plan_bucket: 'FIXED_COSTS',
+  plan_line: 'Subscriptions',
+  status: 'DETECTED',
+} as RecurringStream
+
 describe('spending plan page', () => {
+  it('shows what it already filled in when there is no plan yet', async () => {
+    const pay = {
+      ...netflix,
+      stream_id: 'pay',
+      merchant_name: 'Acme',
+      amount: -2500,
+      frequency: 'SEMI_MONTHLY',
+      is_inflow: true,
+      category: 'INCOME',
+    }
+    const cardPayment = {
+      ...netflix,
+      stream_id: 'card',
+      plan_line: null,
+      plan_bucket: null,
+      category_detailed: 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT',
+    }
+    vi.mocked(getPlanSuggestions).mockResolvedValue({
+      ...fakeSuggestions([netflix, pay, cardPayment]),
+      take_home: 5000,
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Your plan is half done')
+    expect(wrapper.findAll('dl > div').map((row) => row.text())).toEqual([
+      'Your pay$5,000 a month',
+      '1 subscription$18 a month',
+    ])
+    await button(wrapper, 'Finish your plan').trigger('click')
+    expect(wrapper.findComponent({ name: 'SpendingPlanDialog' }).props('header')).toBe(
+      'Create your spending plan',
+    )
+  })
+
+  it('says so when it can’t look for pay and bills, and tries again', async () => {
+    vi.mocked(getPlanSuggestions).mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.text()).toContain('We couldn’t look for your pay and bills.')
+
+    await button(wrapper, 'Try again').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Nothing to fill in yet')
+  })
+
   it('shows a loading state until the saved plan arrives', async () => {
     const wrapper = mountPage()
     expect(wrapper.find('[aria-label="Loading your spending plan"]').exists()).toBe(true)

@@ -11,6 +11,7 @@ import dev.matthewsawyer.finance_dashboard.model.PlaidAccount;
 import dev.matthewsawyer.finance_dashboard.model.PlaidItem;
 import dev.matthewsawyer.finance_dashboard.model.PlaidRecurringStream;
 import dev.matthewsawyer.finance_dashboard.model.PlaidTransaction;
+import dev.matthewsawyer.finance_dashboard.model.PlanBillSeen;
 import dev.matthewsawyer.finance_dashboard.model.RecurringAnswer;
 import dev.matthewsawyer.finance_dashboard.model.RecurringKind;
 import dev.matthewsawyer.finance_dashboard.model.RecurringMerchant;
@@ -287,6 +288,7 @@ class UserDeletionTests {
         payee.judged(null, null, SpendingPlanBucket.FIXED_COSTS, "Subscriptions", "state", Instant.now());
         entityManager.persist(payee);
         entityManager.persist(new TransactionCounting(transaction, userId));
+        entityManager.persist(new PlanBillSeen(userId, prefix + "-stream"));
         entityManager.flush();
         return userId;
     }

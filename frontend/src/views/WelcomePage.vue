@@ -374,7 +374,10 @@ async function finish() {
 
           <section v-else-if="step === 'plan'" aria-labelledby="plan-heading">
             <h1 id="plan-heading">Your spending plan</h1>
-            <p class="lede">Pay yourself and your bills first. Then enjoy the rest, guilt-free.</p>
+            <p class="lede">
+              We find your pay and bills and fill them in for you. Save and invest next, then enjoy
+              the rest, guilt-free.
+            </p>
 
             <PlanFlow class="plan-flow" />
 
@@ -383,8 +386,8 @@ async function finish() {
               Your plan is saved.
             </p>
             <p v-else class="plan-note">
-              Your bills take a few hours to arrive, so it’s easier to make your plan later from
-              Home.
+              Your bills take a few hours to arrive, so your plan is easier to make later, from
+              Home, once they’re filled in.
             </p>
 
             <div class="step-actions">

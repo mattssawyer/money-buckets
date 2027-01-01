@@ -87,6 +87,23 @@ public class SpendingPlanLine {
         this.position = position;
     }
 
+    public void add(SpendingPlanItem item) {
+        item.attach(this, items.size());
+        items.add(item);
+    }
+
+    /** Takes an item off. With none left, the line counts at its own amount again. */
+    public void remove(SpendingPlanItem item) {
+        items.remove(item);
+        for (int position = 0; position < items.size(); position++) {
+            items.get(position).moveTo(position);
+        }
+    }
+
+    public void clearAmount() {
+        this.amount = null;
+    }
+
     public UUID getId() {
         return id;
     }

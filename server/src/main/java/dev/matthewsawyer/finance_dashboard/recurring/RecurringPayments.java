@@ -1,6 +1,7 @@
 package dev.matthewsawyer.finance_dashboard.recurring;
 
 import dev.matthewsawyer.finance_dashboard.model.PlaidRecurringStream;
+import dev.matthewsawyer.finance_dashboard.model.PlaidTransaction;
 import dev.matthewsawyer.finance_dashboard.model.RecurringAnswer;
 import dev.matthewsawyer.finance_dashboard.model.RecurringKind;
 import dev.matthewsawyer.finance_dashboard.model.RecurringMerchant;
@@ -9,12 +10,16 @@ import dev.matthewsawyer.finance_dashboard.repository.PlaidRecurringStreamReposi
 import dev.matthewsawyer.finance_dashboard.spending.TrackedAccounts;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -116,6 +121,85 @@ public class RecurringPayments {
                 .comparing(RecurringPayment::nextDate, Comparator.nullsLast(Comparator.naturalOrder()))
                 .thenComparing(RecurringPayment::lastDate, Comparator.nullsLast(Comparator.reverseOrder())));
         return new Counted(List.copyOf(payments), suggested);
+    }
+
+    /** Why a payment no longer counts as recurring. */
+    public enum Ended {
+        /** Its payments have stopped. */
+        STOPPED,
+        /** The user said it doesn't repeat. */
+        DISMISSED
+    }
+
+    /**
+     * The payments in the tracked accounts that used to count and are known to have ended, by
+     * stream id. One that's missing because its bank was disconnected isn't here: that says
+     * nothing about whether it's still paid.
+     *
+     * @param counting the payments that count now, which haven't ended
+     */
+    public Map<String, Ended> ended(UUID userId, List<RecurringPayment> counting) {
+        Map<String, Integer> shares = trackedAccounts.shares(userId, null);
+        if (shares.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Ended> ended = new HashMap<>();
+        Map<RecurringMerchant, RecurringAnswer> answers = candidates.answers(userId);
+        Map<RecurringMerchant, List<PlaidTransaction>> charges = payees.charges(userId, shares.keySet());
+        answers.forEach((payee, answer) -> {
+            // Without charges, there's nothing to say it stopped rather than left with its bank.
+            if (!answer.isConfirmed() || charges.containsKey(payee)) {
+                ended.put(RecurringCandidate.streamId(payee.kind(), payee.key()),
+                        answer.isConfirmed() ? Ended.STOPPED : Ended.DISMISSED);
+            }
+        });
+        LocalDate today = LocalDate.now(clock);
+        for (PlaidRecurringStream stream : streamRepository.findAllByUserIdAndAccountIdIn(userId, shares.keySet())) {
+            RecurringAnswer answer = answers.get(RecurringMerchant.of(stream));
+            if (answer != null && !answer.isConfirmed()) {
+                ended.put(stream.getStreamId(), Ended.DISMISSED);
+            } else if (stream.hasStopped(today, answer == null ? null : answer.getFrequency())) {
+                ended.put(stream.getStreamId(), Ended.STOPPED);
+            }
+        }
+        counting.forEach(payment -> ended.remove(payment.streamId()));
+        return ended;
+    }
+
+    /**
+     * Which payments come to a set amount each time, by stream id: the latest amount has been
+     * charged twice, or what came before it was. So a price rise counts, and a power bill that's
+     * different every month doesn't.
+     */
+    public Set<String> steady(UUID userId, List<RecurringPayment> payments) {
+        Map<String, Integer> shares = trackedAccounts.shares(userId, null);
+        if (shares.isEmpty() || payments.isEmpty()) {
+            return Set.of();
+        }
+        Map<RecurringMerchant, List<PlaidTransaction>> charges = payees.charges(userId, shares.keySet());
+        Set<String> steady = new HashSet<>();
+        for (RecurringPayment payment : payments) {
+            if (payment.kind() != null && payment.merchantKey() != null && isSteady(payment.amount(),
+                    charges.getOrDefault(new RecurringMerchant(payment.kind(), payment.merchantKey()), List.of())
+                            .stream().map(PlaidTransaction::getAmount).toList())) {
+                steady.add(payment.streamId());
+            }
+        }
+        return steady;
+    }
+
+    /** @param charged what the payee was paid each time, newest first */
+    static boolean isSteady(BigDecimal amount, List<BigDecimal> charged) {
+        if (charged.stream().filter(other -> isClose(other, amount)).count() > 1) {
+            return true;
+        }
+        List<BigDecimal> before = charged.stream().filter(other -> !isClose(other, amount)).toList();
+        return before.size() > 1 && isClose(before.get(0), before.get(1));
+    }
+
+    /** Within 1%, since pay can differ by a few cents. */
+    private static boolean isClose(BigDecimal a, BigDecimal b) {
+        return a.subtract(b).abs().multiply(BigDecimal.valueOf(100)).compareTo(b.abs()) <= 0;
     }
 
     private static RecurringPayment from(Detected detected) {
