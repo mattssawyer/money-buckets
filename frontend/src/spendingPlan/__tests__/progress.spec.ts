@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { daysLeftInMonth, partProgress, planLeft } from '../progress'
+import { daysLeftInMonth, partProgress } from '../progress'
 import { fromEvaluation, type SavedPlan } from '../savedPlan'
 import { evaluationResponse } from './evaluationFixture'
 import { bucketSpending, charge, spendingOf } from './spendingFixture'
@@ -116,13 +116,6 @@ describe('progress against the plan', () => {
     expect(part).toMatchObject({ planned: 1950, spent: 2000, left: -50 })
     expect(part.lines).toHaveLength(1)
     expect(part.lines[0]).toMatchObject({ planned: null, spent: 2000, state: 'UNPLANNED' })
-  })
-
-  it('takes everything that went out from take-home pay', () => {
-    const spending = spendingOf(bucketSpending('GUILT_FREE', [charge({ amount: 4100 })]))
-
-    expect(planLeft(saved, spending)).toBe(-100)
-    expect(planLeft({ ...saved, takeHome: null }, spending)).toBeNull()
   })
 
   it('counts the days left in a month', () => {

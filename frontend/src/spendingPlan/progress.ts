@@ -126,11 +126,6 @@ export function partProgress(
   return { planned, spent, left: roundCents(planned - spent), lines }
 }
 
-/** What's left of the month's take-home pay, below zero once more has gone out than came in. */
-export function planLeft(saved: SavedPlan, spending: SpendingByBucket): number | null {
-  return saved.takeHome === null ? null : roundCents(saved.takeHome - spending.total)
-}
-
 /** Days after today until the month ends. */
 export function daysLeftInMonth(today: Date): number {
   return new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate() - today.getDate()
