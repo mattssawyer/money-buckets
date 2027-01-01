@@ -121,7 +121,7 @@ describe('MainMenu', () => {
   it('shows what the plan has left in each bucket', async () => {
     const wrapper = await mountMenu()
 
-    expect(rows(wrapper, '.menu-tree')).toEqual([
+    expect(rows(wrapper, '#menu-plan .menu-tree')).toEqual([
       'Fixed costs$500 left',
       'Guilt-free$828 left',
       'Savings$100 over',
@@ -134,8 +134,16 @@ describe('MainMenu', () => {
     vi.mocked(getSpendingPlan).mockResolvedValue(null)
     const wrapper = await mountMenu()
 
-    expect(wrapper.find('.menu-tree').exists()).toBe(false)
+    expect(wrapper.find('#menu-plan .menu-tree').exists()).toBe(false)
     expect(wrapper.text()).toContain('Spending Plan')
+  })
+
+  it('has only All accounts without any accounts', async () => {
+    vi.mocked(getAccounts).mockResolvedValue([])
+    const wrapper = await mountMenu()
+
+    expect(rows(wrapper, '#menu-accounts')).toEqual(['All accounts'])
+    expect(wrapper.find('#menu-accounts .menu-tree').exists()).toBe(false)
   })
 
   it('lists tracked accounts with your part of each balance', async () => {
@@ -150,7 +158,7 @@ describe('MainMenu', () => {
     ])
     const wrapper = await mountMenu()
 
-    expect(rows(wrapper, '#menu-accounts')).toEqual(['Checking$625', 'Euros', 'All accounts'])
+    expect(rows(wrapper, '#menu-accounts .menu-tree')).toEqual(['Checking$625', 'Euros'])
   })
 
   it('goes to a page from every row, with buckets and accounts as places on theirs', async () => {
