@@ -1,14 +1,6 @@
 <script setup lang="ts">
 import { ArrowRight, CloudOff, Pencil, Wallet } from '@lucide/vue'
-import {
-  computed,
-  defineAsyncComponent,
-  nextTick,
-  onMounted,
-  ref,
-  useTemplateRef,
-  watch,
-} from 'vue'
+import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import PageHeader from '../components/PageHeader.vue'
@@ -28,10 +20,6 @@ import { PLAN_PARTS } from '../spendingPlan/progress'
 import { fromSaved, type SavedPlan } from '../spendingPlan/savedPlan'
 
 type DialogMode = 'setup' | 'edit'
-
-const TransactionsDialog = defineAsyncComponent(
-  () => import('../components/TransactionsDialog.vue'),
-)
 
 const loading = ref(true)
 const loadError = ref(false)
@@ -119,21 +107,9 @@ function openDialog(mode: DialogMode, buffer = false) {
   dialogVisible.value = true
 }
 
-// The dialog is loaded the first time it's opened, then kept, so it can close and hand focus back.
-const transactionsOpened = ref(false)
-const transactionsVisible = ref(false)
-const listedType = ref<TransactionType>()
-
+/** One bucket's transactions, from every account, as the plan counts them. */
 function openTransactions(type: TransactionType) {
-  listedType.value = type
-  transactionsOpened.value = true
-  transactionsVisible.value = true
-}
-
-/** A corrected payee can move between lines and buckets, here and in the sidebar. */
-function onTransactionsChanged() {
-  void loadSpending()
-  void refreshSidebar()
+  void router.push({ name: 'transactions', query: { type } })
 }
 
 function onSaved(plan: SavedPlan) {
@@ -231,12 +207,6 @@ function onSaved(plan: SavedPlan) {
       :replacing="dialogMode === 'setup' && savedPlan != null"
       :focus-buffer="focusBuffer"
       @saved="onSaved"
-    />
-    <TransactionsDialog
-      v-if="transactionsOpened"
-      v-model:visible="transactionsVisible"
-      v-model:type="listedType"
-      @changed="onTransactionsChanged"
     />
   </div>
 </template>

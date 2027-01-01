@@ -9,8 +9,6 @@ defineProps<{
   accountId?: string
   /** Shown under the title so it's clear which account the list covers. */
   accountLabel?: string
-  /** The list it opens on; the recurring one unless asked for another. */
-  startOn?: 'recurring' | 'possible' | 'dismissed'
 }>()
 const emit = defineEmits<{
   /** Payees were answered while this was open, so other views of them should load again. */
@@ -53,7 +51,7 @@ watch(visible, (open) => {
       </div>
     </template>
 
-    <RecurringList :account-id="accountId" :start-on="startOn" @changed="onChanged" />
+    <RecurringList in-dialog :account-id="accountId" @changed="onChanged" />
   </AppDialog>
 </template>
 

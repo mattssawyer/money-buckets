@@ -105,7 +105,6 @@ const headingId = useId()
           severity="secondary"
           size="small"
           text
-          aria-haspopup="dialog"
           :aria-label="`View all transactions from ${accountLabel(account)}`"
           @click="emit('openTransactions')"
         />
