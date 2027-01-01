@@ -272,6 +272,7 @@ class PlaidControllerTests {
 
         assertEquals(1, result.size());
         assertEquals("checking", result.get(0).accountId());
+        assertEquals(stored.getItemId(), result.get(0).itemId());
         assertEquals("Checking", result.get(0).name());
         assertEquals(new BigDecimal("1250.50"), result.get(0).balances().current());
     }
@@ -303,6 +304,32 @@ class PlaidControllerTests {
         assertEquals("FOOD_AND_DRINK", result.get(0).category());
         assertEquals("FOOD_AND_DRINK_COFFEE", result.get(0).categoryDetailed());
         assertEquals(Bucket.GUILT_FREE, result.get(0).bucket());
+    }
+
+    @Test
+    void returnsEveryTransactionInTheTrackedAccountsForADownload() {
+        List<PlaidTransaction> stored = List.of(
+                new PlaidTransaction("new", "item-id", USER_ID, "account-1", BigDecimal.TEN, TODAY),
+                new PlaidTransaction("old", "item-id", USER_ID, "account-1", BigDecimal.ONE, TODAY.minusYears(1)));
+        when(userService.getOrCreateUser(jwt)).thenReturn(user);
+        track(account("account-1", 50));
+        when(transactionRepository.findRecent(USER_ID, Set.of("account-1"), Pageable.unpaged()))
+                .thenReturn(new PageImpl<>(stored));
+
+        var response = controller.getAllTransactions(jwt);
+
+        assertEquals(List.of("new", "old"),
+                response.transactions().stream().map(PlaidController.TransactionResponse::transactionId).toList());
+        assertEquals(2, response.total());
+        assertEquals(50, response.transactions().get(0).sharePercent());
+    }
+
+    @Test
+    void downloadsNothingWithoutTrackedAccounts() {
+        when(userService.getOrCreateUser(jwt)).thenReturn(user);
+
+        assertEquals(List.of(), controller.getAllTransactions(jwt).transactions());
+        verifyNoInteractions(transactionRepository);
     }
 
     @Test

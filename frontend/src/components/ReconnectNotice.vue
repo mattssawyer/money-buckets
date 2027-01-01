@@ -2,13 +2,9 @@
 import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
-import {
-  createReconnectLinkToken,
-  finishReconnect,
-  getLinkedItems,
-  type PlaidItem,
-} from '../api/PlaidService'
-import { closePlaidLink, openPlaidLink } from '../plaid/plaidLink'
+import { getLinkedItems, type PlaidItem } from '../api/PlaidService'
+import { closePlaidLink } from '../plaid/plaidLink'
+import { useReconnect } from '../plaid/useReconnect'
 
 const emit = defineEmits<{
   /** An item synced again after the user signed in to its bank. */
@@ -18,8 +14,10 @@ const emit = defineEmits<{
 }>()
 
 const items = ref<PlaidItem[]>([])
-const reconnecting = ref<string | null>(null)
-const failedItemId = ref<string | null>(null)
+const { reconnecting, failedItemId, reconnect } = useReconnect(async () => {
+  await load()
+  if (!disposed) emit('reconnected')
+})
 let disposed = false
 
 const needing = computed(() => items.value.filter((item) => item.reconnect))
@@ -56,25 +54,6 @@ async function load() {
 
 function bank(item: PlaidItem) {
   return item.institution_name ?? 'One of your banks'
-}
-
-/** Opens Link in update mode; once the user signs in, the item syncs before the page reloads. */
-async function reconnect(item: PlaidItem) {
-  if (reconnecting.value) return
-  reconnecting.value = item.item_id
-  failedItemId.value = null
-  try {
-    const publicToken = await openPlaidLink(await createReconnectLinkToken(item.item_id))
-    if (disposed || !publicToken) return
-    await finishReconnect(item.item_id)
-    if (disposed) return
-    await load()
-    emit('reconnected')
-  } catch {
-    if (!disposed) failedItemId.value = item.item_id
-  } finally {
-    if (!disposed) reconnecting.value = null
-  }
 }
 </script>
 
