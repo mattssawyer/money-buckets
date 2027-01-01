@@ -123,18 +123,6 @@ const shownAccount = computed(() =>
     </button>
     <div v-show="accountsOpen" id="menu-accounts" class="menu-group">
       <RouterLink
-        v-for="account in accounts"
-        :key="account.id"
-        :to="{ path: '/accounts', query: { account: account.id } }"
-        class="menu-row"
-        :class="{ 'menu-row-active': shownAccount === account.id }"
-        :aria-current-value="shownAccount === account.id ? 'page' : 'false'"
-      >
-        <AccountTile :type="account.type" :subtype="account.subtype" />
-        <span class="menu-name">{{ account.name }}</span>
-        <span class="menu-value">{{ account.amount }}</span>
-      </RouterLink>
-      <RouterLink
         to="/accounts"
         class="menu-row"
         :class="{ 'menu-row-active': onAccounts && !shownAccount }"
@@ -143,6 +131,20 @@ const shownAccount = computed(() =>
         <Landmark class="menu-icon" aria-hidden="true" />
         <span class="menu-name">All accounts</span>
       </RouterLink>
+      <ul v-if="accounts?.length" class="menu-tree" aria-label="Your accounts">
+        <li v-for="account in accounts" :key="account.id">
+          <RouterLink
+            :to="{ path: '/accounts', query: { account: account.id } }"
+            class="menu-row"
+            :class="{ 'menu-row-active': shownAccount === account.id }"
+            :aria-current-value="shownAccount === account.id ? 'page' : 'false'"
+          >
+            <AccountTile :type="account.type" :subtype="account.subtype" />
+            <span class="menu-name">{{ account.name }}</span>
+            <span class="menu-value">{{ account.amount }}</span>
+          </RouterLink>
+        </li>
+      </ul>
     </div>
 
     <p v-if="failed" class="menu-failed" role="status">
