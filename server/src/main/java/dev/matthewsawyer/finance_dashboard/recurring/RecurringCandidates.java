@@ -72,8 +72,11 @@ public class RecurringCandidates {
             return List.of();
         }
 
+        Map<RecurringMerchant, List<PlaidTransaction>> charges = payees.charges(userId, shares.keySet());
+        // What was charged before the user said not to count a payee would still suggest it.
+        charges.keySet().removeAll(payees.notCountedFromNowOn(userId));
         return candidates(
-                payees.charges(userId, shares.keySet()),
+                charges,
                 payees.judged(userId),
                 shares,
                 payees.detectedByPlaid(userId, shares.keySet()),

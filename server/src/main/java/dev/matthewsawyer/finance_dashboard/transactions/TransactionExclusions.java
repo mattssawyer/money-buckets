@@ -15,7 +15,9 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /** Exclusions affect accounting, never the bank record or its automatically assigned bucket. */
 @Service
@@ -92,6 +94,13 @@ public class TransactionExclusions {
         public boolean excludesFuture(PlaidTransaction transaction) {
             RecurringMerchant payee = RecurringMerchant.of(transaction);
             return rules.stream().anyMatch(rule -> matches(rule, payee));
+        }
+
+        /** The payees whose future payments the user said not to count. */
+        public Set<RecurringMerchant> futurePayees() {
+            return rules.stream()
+                    .map(rule -> new RecurringMerchant(rule.getKind(), rule.getMerchantKey()))
+                    .collect(Collectors.toSet());
         }
 
         public boolean excluded(PlaidTransaction transaction) {

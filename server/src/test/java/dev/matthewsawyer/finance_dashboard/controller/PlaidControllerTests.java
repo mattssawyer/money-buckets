@@ -674,7 +674,7 @@ class PlaidControllerTests {
         when(recurringPayees.judged(USER_ID)).thenReturn(Map.of(landlord.payee(), landlord));
 
         List<PlaidController.RecurringStreamResponse> streams =
-                controller.getRecurringTransactions(jwt, null, null, false).get("streams");
+                controller.getRecurringTransactions(jwt, null, null, false, false).get("streams");
 
         assertEquals(List.of("pay", "rent", "later"), streams.stream()
                 .map(PlaidController.RecurringStreamResponse::streamId)
@@ -711,9 +711,9 @@ class PlaidControllerTests {
                 notYouTube.payee(), notYouTube, quarterlyRent.payee(), quarterlyRent));
 
         List<PlaidController.RecurringStreamResponse> shown =
-                controller.getRecurringTransactions(jwt, null, null, false).get("streams");
+                controller.getRecurringTransactions(jwt, null, null, false, false).get("streams");
         List<PlaidController.RecurringStreamResponse> withDismissed =
-                controller.getRecurringTransactions(jwt, null, null, true).get("streams");
+                controller.getRecurringTransactions(jwt, null, null, true, false).get("streams");
 
         // Water is a whole month overdue; power is only late.
         assertEquals(List.of("rent", "power"),
@@ -748,7 +748,7 @@ class PlaidControllerTests {
                         TODAY.plusDays(17), false)));
 
         Supplier<Map<String, String>> listed = () ->
-                controller.getRecurringTransactions(jwt, null, null, false).get("streams").stream().collect(
+                controller.getRecurringTransactions(jwt, null, null, false, false).get("streams").stream().collect(
                         Collectors.toMap(PlaidController.RecurringStreamResponse::streamId,
                                 each -> each.frequency() + " " + each.nextDate()));
         assertEquals(Map.of(
@@ -765,6 +765,25 @@ class PlaidControllerTests {
     }
 
     @Test
+    void leavesOutStreamsThatDoNotCountUnlessAsked() {
+        when(userService.getOrCreateUser(jwt)).thenReturn(user);
+        track(account("checking", 100));
+        when(recurringStreamRepository.findAllByUserIdAndAccountIdIn(USER_ID, Set.of("checking"))).thenReturn(List.of(
+                storedStream("joint", "checking", "Joint", new BigDecimal("500"), "MONTHLY",
+                        TODAY.plusDays(3), false),
+                storedStream("gym", "checking", "Gym", new BigDecimal("40"), "MONTHLY",
+                        TODAY.plusDays(5), false)));
+        when(recurringPayees.notCounted(eq(USER_ID), any())).thenReturn(Set.of("joint"));
+
+        assertEquals(List.of("gym"), controller.getRecurringTransactions(jwt, null, null, false, false)
+                .get("streams").stream().map(PlaidController.RecurringStreamResponse::streamId).toList());
+        assertEquals(List.of(PlaidController.RecurringStreamResponse.Status.NOT_COUNTED,
+                        PlaidController.RecurringStreamResponse.Status.DETECTED),
+                controller.getRecurringTransactions(jwt, null, null, false, true)
+                        .get("streams").stream().map(PlaidController.RecurringStreamResponse::status).toList());
+    }
+
+    @Test
     void filtersStoredRecurringStreamsToTheRequestedAccount() {
         when(userService.getOrCreateUser(jwt)).thenReturn(user);
         when(accountRepository.findByAccountIdAndUserId("account-1", USER_ID))
@@ -772,7 +791,7 @@ class PlaidControllerTests {
         when(recurringStreamRepository.findAllByUserIdAndAccountIdIn(USER_ID, Set.of("account-1")))
                 .thenReturn(List.of());
 
-        controller.getRecurringTransactions(jwt, "account-1", null, false);
+        controller.getRecurringTransactions(jwt, "account-1", null, false, false);
 
         verify(recurringStreamRepository).findAllByUserIdAndAccountIdIn(USER_ID, Set.of("account-1"));
     }
@@ -781,7 +800,7 @@ class PlaidControllerTests {
     void returnsNoRecurringStreamsWhenNoAccountIsTracked() {
         when(userService.getOrCreateUser(jwt)).thenReturn(user);
 
-        assertEquals(Map.of("streams", List.of()), controller.getRecurringTransactions(jwt, null, null, false));
+        assertEquals(Map.of("streams", List.of()), controller.getRecurringTransactions(jwt, null, null, false, false));
         verifyNoInteractions(recurringStreamRepository);
     }
 
@@ -802,9 +821,9 @@ class PlaidControllerTests {
         track(account("checking", 100));
         when(recurringStreamRepository.findAllByUserIdAndAccountIdIn(USER_ID, Set.of("checking"))).thenReturn(stored);
 
-        assertEquals(8, controller.getRecurringTransactions(jwt, null, null, false).get("streams").size());
-        assertEquals(12, controller.getRecurringTransactions(jwt, null, 50, false).get("streams").size());
-        assertEquals(1, controller.getRecurringTransactions(jwt, null, 1, false).get("streams").size());
+        assertEquals(8, controller.getRecurringTransactions(jwt, null, null, false, false).get("streams").size());
+        assertEquals(12, controller.getRecurringTransactions(jwt, null, 50, false, false).get("streams").size());
+        assertEquals(1, controller.getRecurringTransactions(jwt, null, 1, false, false).get("streams").size());
     }
 
     private static PlaidRecurringStream storedStream(

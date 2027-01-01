@@ -176,7 +176,10 @@ const trend = computed(() =>
       ) ?? null)
     : null,
 )
-const balanceStreams = computed(() => (recurringError.value ? [] : recurringList.value))
+// A payment that doesn't count toward spending still moves the balance.
+const balanceStreams = computed(() =>
+  recurringError.value ? [] : withConfirmed(recurring.value, candidates.value),
+)
 /** The balance over the next two weeks as far as known bills and pay go, once those load. */
 const coming = computed(() =>
   balance.value == null || recurringError.value || !recurringLoaded.value
@@ -232,7 +235,10 @@ const selectedAccountLabel = computed(() => {
   return accounts.value.length ? 'All tracked accounts' : ''
 })
 const recurringList = computed(() =>
-  withConfirmed(recurring.value, candidates.value).slice(0, RECURRING_STREAM_COUNT),
+  withConfirmed(
+    recurring.value.filter((stream) => stream.status !== 'NOT_COUNTED'),
+    candidates.value,
+  ).slice(0, RECURRING_STREAM_COUNT),
 )
 // A payment the user just confirmed stays in view, with its Undo, even when others come sooner.
 const justConfirmed = ref<string>()
@@ -663,7 +669,7 @@ async function loadRecurring(quiet = false) {
   try {
     // Candidates are only guesses, so Plaid's streams still show when they can't be loaded.
     const [streams, found] = await Promise.all([
-      getRecurringTransactions(accountId, RECURRING_STREAM_COUNT),
+      getRecurringTransactions(accountId, RECURRING_STREAM_COUNT, false, true),
       getRecurringCandidates(accountId).catch(() => []),
     ])
     if (!current()) return

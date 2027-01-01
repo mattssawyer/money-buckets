@@ -37,5 +37,8 @@ describe('plan change wording', () => {
     const ended: PlanChange = { ...change, type: 'REMOVE', amount: null, plan_amount: 55 }
     expect(changeBrief({ ...ended, ended: 'STOPPED' }).detail).toBe('Seems to have stopped')
     expect(changeBrief({ ...ended, ended: 'DISMISSED' }).detail).toBe('You said it doesn’t repeat')
+    expect(changeBrief({ ...ended, ended: 'NOT_COUNTED' }).detail).toBe(
+      'Its payments aren’t counted',
+    )
   })
 })

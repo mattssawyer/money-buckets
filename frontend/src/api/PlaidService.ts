@@ -119,8 +119,11 @@ export interface RecurringStream {
 /** Whether the user has answered a recurring candidate yet, and how. */
 export type RecurringCandidateStatus = 'SUGGESTED' | 'CONFIRMED' | 'DISMISSED'
 
-/** DETECTED: one of Plaid's streams, which the user can still say doesn't repeat (DISMISSED). */
-export type RecurringStatus = 'DETECTED' | RecurringCandidateStatus
+/**
+ * DETECTED: one of Plaid's streams, which the user can still say doesn't repeat (DISMISSED).
+ * NOT_COUNTED: one whose payments don't count toward spending or the plan.
+ */
+export type RecurringStatus = 'DETECTED' | 'NOT_COUNTED' | RecurringCandidateStatus
 
 /**
  * A payee Jev thinks the user pays (a bill) or is paid by (a paycheck) regularly, which Plaid
@@ -360,11 +363,15 @@ export async function updateAccountTracking(
   return data
 }
 
-/** Plaid's streams, without the payees the user said don't repeat unless `dismissed` asks for them. */
+/**
+ * Plaid's streams, without the payees the user said don't repeat unless `dismissed` asks for them,
+ * or payments that don't count unless `notCounted` does.
+ */
 export async function getRecurringTransactions(
   accountId?: string,
   limit?: number,
   dismissed = false,
+  notCounted = false,
 ): Promise<RecurringStream[]> {
   const { data } = await apiClient.get<{ streams: RecurringStream[] }>(
     '/plaid/transactions/recurring',
@@ -373,6 +380,7 @@ export async function getRecurringTransactions(
         ...(accountId ? { account_id: accountId } : {}),
         ...(limit != null ? { limit } : {}),
         ...(dismissed ? { dismissed: true } : {}),
+        ...(notCounted ? { not_counted: true } : {}),
       },
     },
   )

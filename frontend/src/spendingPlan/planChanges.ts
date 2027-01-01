@@ -91,6 +91,7 @@ export function changeTitle(change: PlanChange): string {
     case 'AMOUNT':
       return `${change.name} went ${direction(change)} to ${monthly(change.amount)}`
     case 'REMOVE':
+      if (change.ended === 'NOT_COUNTED') return `${change.name} isn’t counted`
       return change.ended === 'DISMISSED'
         ? `You said ${change.name} doesn’t repeat`
         : `${change.name} seems to have stopped`
@@ -122,6 +123,12 @@ export function changeDetail(change: PlanChange): string {
   }
 }
 
+/** Why a bill would come off the plan. */
+export function endedReason(change: PlanChange): string {
+  if (change.ended === 'NOT_COUNTED') return 'Its payments aren’t counted'
+  return change.ended === 'DISMISSED' ? 'You said it doesn’t repeat' : 'Seems to have stopped'
+}
+
 /** The same in a few words, for a phone: the name over "$17.99 → $19.99". */
 export function changeBrief(change: PlanChange): { title: string; detail: string } {
   const now = formatPlanAmount(change.amount ?? 0)
@@ -132,11 +139,7 @@ export function changeBrief(change: PlanChange): { title: string; detail: string
       // Without a line there's a menu beside it that says it isn't on one.
       return { title, detail: change.line ? `Not in your plan · ${now}` : monthly(change.amount) }
     case 'REMOVE':
-      return {
-        title,
-        detail:
-          change.ended === 'DISMISSED' ? 'You said it doesn’t repeat' : 'Seems to have stopped',
-      }
+      return { title, detail: endedReason(change) }
     default:
       return {
         title,

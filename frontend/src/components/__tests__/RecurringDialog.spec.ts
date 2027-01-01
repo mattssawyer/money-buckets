@@ -329,6 +329,9 @@ describe('recurring dialog', () => {
       cursor,
       { ...rent, frequency: 'MONTHLY', frequency_set: true, next_date: '2026-10-29' },
     ])
+    const listed = () =>
+      wrapper.findAll('button.row').find((each) => each.text().includes('Sterling'))!
+    expect(listed().text()).toContain('every 3 months')
     await repeats.setValue('MONTHLY')
     await flushPromises()
 
@@ -338,9 +341,8 @@ describe('recurring dialog', () => {
       'MONTHLY',
     )
     expect(getRecurringTransactions).toHaveBeenCalledTimes(2)
-    const row = wrapper.findAll('button.row').find((each) => each.text().includes('Sterling'))!
-    expect(row.text()).toContain('Next Oct 29')
-    expect(row.text()).toContain('Monthly')
+    expect(listed().text()).toContain('Next Oct 29')
+    expect(listed().text()).not.toContain('every 3 months')
   })
 
   it('still lists Plaid’s streams when guesses can’t be loaded, and offers a retry when streams can’t', async () => {

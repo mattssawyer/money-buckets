@@ -27,7 +27,7 @@ import type {
 } from '../api/SpendingPlanService'
 import { frequencyLabel, formatStreamAmount, recurringLabel, yourAmount } from '../api/plaidLabels'
 import { formatDay } from '../investments/history'
-import { formatWholeDollars } from '../money'
+import { formatMoney, formatWholeDollars } from '../money'
 import {
   isInDollars,
   monthlyAmount,
@@ -478,8 +478,7 @@ function when(stream: RecurringStream) {
 /** On phones, the date goes under the amount, with how often only when it isn't monthly. */
 function dueShort(stream: RecurringStream) {
   const date = stream.next_date ? formatDay(stream.next_date) : when(stream)
-  const often = stream.frequency === 'MONTHLY' ? '' : frequencyLabel(stream.frequency)
-  return [often, date].filter(Boolean).join(' · ') || frequencyLabel(stream.frequency)
+  return [payment(stream), date].filter(Boolean).join(' · ')
 }
 
 /** Whether a payment's place on the plan only repeats its group's heading. */
@@ -490,6 +489,19 @@ function saysItself(stream: RecurringStream, group: RecurringGroup) {
 
 function yours(stream: RecurringStream) {
   return formatStreamAmount({ ...stream, amount: yourAmount(stream) })
+}
+
+/** What it comes to in a month, so the rows add up to the totals above them. */
+function perMonth(stream: RecurringStream) {
+  const monthly = roundCents(monthlyAmount(stream))
+  return formatStreamAmount({ ...stream, amount: stream.amount < 0 ? -monthly : monthly })
+}
+
+/** The payment itself, for one that doesn't come every month: "$120.00 yearly". */
+function payment(stream: RecurringStream) {
+  return ['QUARTERLY', 'SEMI_ANNUALLY', 'ANNUALLY'].includes(stream.frequency)
+    ? `${formatMoney(Math.abs(yourAmount(stream)), stream.iso_currency_code ?? 'USD')} ${frequencyLabel(stream.frequency).toLowerCase()}`
+    : ''
 }
 
 /**
@@ -715,10 +727,10 @@ function guess(stream: RecurringStream) {
                     <span class="when-beside" aria-hidden="true">{{ when(row) }}</span>
                     <span class="figures">
                       <span class="amount" :class="{ 'amount-in': row.amount < 0 }">
-                        {{ yours(row) }}
+                        {{ perMonth(row) }}
                       </span>
-                      <span class="meta">{{
-                        onPhone ? dueShort(row) : frequencyLabel(row.frequency)
+                      <span v-if="onPhone ? dueShort(row) : payment(row)" class="meta">{{
+                        onPhone ? dueShort(row) : payment(row)
                       }}</span>
                     </span>
                   </button>

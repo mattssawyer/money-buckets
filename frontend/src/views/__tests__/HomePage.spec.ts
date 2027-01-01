@@ -1486,7 +1486,7 @@ describe('homepage account selector', () => {
     expect(wrapper.get('[aria-label="Account"]').element).toHaveProperty('value', '')
     expect(getTransactions).toHaveBeenLastCalledWith(25, undefined)
     expect(getSpendingByBucket).toHaveBeenLastCalledWith(undefined, periodRange('THIS_MONTH'))
-    expect(getRecurringTransactions).toHaveBeenLastCalledWith(undefined, 20)
+    expect(getRecurringTransactions).toHaveBeenLastCalledWith(undefined, 20, false, true)
 
     await wrapper.get('[aria-label="Account"]').setValue('savings')
     await flushPromises()
@@ -1494,7 +1494,7 @@ describe('homepage account selector', () => {
     expect(wrapper.get('.balance-amount').text()).toBe('$8,400.00')
     expect(getTransactions).toHaveBeenLastCalledWith(25, 'savings')
     expect(getSpendingByBucket).toHaveBeenLastCalledWith('savings', periodRange('THIS_MONTH'))
-    expect(getRecurringTransactions).toHaveBeenLastCalledWith('savings', 20)
+    expect(getRecurringTransactions).toHaveBeenLastCalledWith('savings', 20, false, true)
 
     await wrapper.get('[aria-label="Account"]').setValue('')
     await flushPromises()
@@ -1551,7 +1551,7 @@ describe('homepage account selector', () => {
 
     expect(wrapper.get('.balance-amount').text()).toBe('$8,400.00')
     expect(getTransactions).toHaveBeenCalledWith(25, 'savings')
-    expect(getRecurringTransactions).toHaveBeenCalledWith('savings', 20)
+    expect(getRecurringTransactions).toHaveBeenCalledWith('savings', 20, false, true)
   })
 })
 
@@ -1783,12 +1783,24 @@ describe('homepage recurring transactions', () => {
     expect(names).toEqual(['Bill 1', 'Bill 2', 'Bill 3', 'Bill 4'])
   })
 
+  it('leaves payments that don’t count out of Coming up', async () => {
+    vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
+    vi.mocked(getRecurringTransactions).mockResolvedValue([
+      { ...rent, stream_id: 'joint', merchant_name: 'Joint checking', status: 'NOT_COUNTED' },
+      rent,
+    ])
+    const wrapper = mountHome()
+    await flushPromises()
+
+    expect(wrapper.findAll('.upcoming-name').map((name) => name.text())).toEqual(['Landlord'])
+  })
+
   it('lists upcoming recurring charges with cadence and next date', async () => {
     vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
     const wrapper = mountHome()
     await flushPromises()
 
-    expect(getRecurringTransactions).toHaveBeenCalledWith(undefined, 20)
+    expect(getRecurringTransactions).toHaveBeenCalledWith(undefined, 20, false, true)
     expect(wrapper.get('#recurring-heading').text()).toBe('Coming up')
     expect(wrapper.get('.upcoming-name').text()).toBe('Landlord')
     expect(wrapper.get('.upcoming-meta').text()).toBe('Monthly')

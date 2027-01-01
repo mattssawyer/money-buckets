@@ -235,6 +235,49 @@ class RecurringPayeesTests {
     }
 
     @Test
+    void leavesOutStreamsWhosePaymentsAreNotCounted() {
+        for (String payee : List.of("Joint", "Once", "Own", "Rule", "Gym")) {
+            for (int month = 1; month <= 3; month++) {
+                charge(payee + month, payee, "500", TODAY.minusMonths(month), "TRANSFER_OUT_ACCOUNT_TRANSFER");
+            }
+        }
+        sort("Own1", Bucket.NOT_COUNTED);
+        sort("Own2", Bucket.NOT_COUNTED);
+        exclusions.set(userId, "Joint1", true, false);
+        exclusions.set(userId, "Joint2", true, false);
+        // One payment left out can still be a bill that counts.
+        exclusions.set(userId, "Once1", true, false);
+        exclusions.set(userId, "Rule2", false, false);
+        exclusions.set(userId, "Rule1", true, true);
+        List<PlaidRecurringStream> detected = List.of(
+                stream("Joint", "500"), stream("Once", "500"), stream("Own", "500"), stream("Rule", "500"),
+                stream("Gym", "500"), stream("Unseen", "500"));
+
+        assertEquals(Set.of("Joint", "Own", "Rule"), recurringPayees.notCounted(userId, detected));
+        assertEquals(Set.of(new RecurringMerchant(RecurringKind.BILL, "rule")),
+                recurringPayees.notCountedFromNowOn(userId));
+
+        // Counting it again brings it back.
+        exclusions.set(userId, "Rule1", false, true);
+        exclusions.set(userId, "Joint1", false, false);
+        assertEquals(Set.of("Own"), recurringPayees.notCounted(userId, detected));
+    }
+
+    @Test
+    void tellsPaymentsToOnePayeeApartByAmountAndDirection() {
+        charge("big-1", "Joint", "900", TODAY.minusDays(3), "TRANSFER_OUT_ACCOUNT_TRANSFER");
+        charge("big-2", "Joint", "900", TODAY.minusDays(33), "TRANSFER_OUT_ACCOUNT_TRANSFER");
+        charge("small", "Joint", "40", TODAY.minusDays(5), "TRANSFER_OUT_ACCOUNT_TRANSFER");
+        charge("back", "Joint", "-900", TODAY.minusDays(1), "TRANSFER_OUT_ACCOUNT_TRANSFER");
+        exclusions.set(userId, "big-1", true, false);
+        exclusions.set(userId, "big-2", true, false);
+
+        PlaidRecurringStream large = stream("Joint", "900");
+        PlaidRecurringStream little = stream("joint", "40");
+        assertEquals(Set.of("Joint"), recurringPayees.notCounted(userId, List.of(large, little)));
+    }
+
+    @Test
     void keepsTheLastJudgmentWhenAQuestionFails() {
         charge("netflix-sep", "Netflix", "15.49", TODAY.minusDays(5), "ENTERTAINMENT_TV_AND_MOVIES");
         recurringPayees.judge(userId);
@@ -302,6 +345,14 @@ class RecurringPayeesTests {
                         .filter(detailedCategory::startsWith)
                         .findFirst().orElseThrow(), detailedCategory));
         sort(id, Bucket.FIXED_COSTS);
+    }
+
+    /** A monthly bill in the checking account, with its payee as its id. */
+    private PlaidRecurringStream stream(String payee, String amount) {
+        PlaidRecurringStream stream = new PlaidRecurringStream(
+                payee, "item", userId, "checking", new BigDecimal(amount), "MONTHLY", false);
+        org.springframework.test.util.ReflectionTestUtils.setField(stream, "merchantName", payee);
+        return stream;
     }
 
     private void store(PlaidTransaction transaction) {
