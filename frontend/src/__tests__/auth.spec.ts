@@ -71,6 +71,17 @@ describe('auth', () => {
     await expect(auth.getAccessToken()).resolves.toBeNull()
   })
 
+  it('signs in once WorkOS is ready when asked before then', async () => {
+    vi.resetModules()
+    const { startAuth, useAuth } = await import('../auth')
+    const signingIn = useAuth().signIn()
+    expect(workos.client.signIn).not.toHaveBeenCalled()
+
+    await startAuth('client_123')
+    await signingIn
+    expect(workos.client.signIn).toHaveBeenCalledTimes(1)
+  })
+
   it('passes an invitation along when signing in', async () => {
     window.history.replaceState({}, '', '/?invitation_token=inv_123')
     const auth = await loadAuth()
@@ -94,6 +105,19 @@ describe('auth', () => {
 
     window.history.replaceState({}, '', '/?invitation_token=inv_123')
     expect((await loadAuth()).hasInvitation()).toBe(true)
+  })
+
+  it('knows before WorkOS answers whether the browser could be signed in', async () => {
+    window.localStorage.clear()
+    expect((await loadAuth()).mightBeSignedIn()).toBe(false)
+
+    window.history.replaceState({}, '', '/?code=abc')
+    expect((await loadAuth()).mightBeSignedIn()).toBe(true)
+
+    window.history.replaceState({}, '', '/')
+    window.localStorage.setItem('workos:refresh-token', 'token')
+    expect((await loadAuth()).mightBeSignedIn()).toBe(true)
+    window.localStorage.clear()
   })
 
   it('signs out at WorkOS and comes back to the app', async () => {

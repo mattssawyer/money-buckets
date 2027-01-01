@@ -24,10 +24,10 @@ async function createAccount() {
 <template>
   <main class="sign-in-page" aria-labelledby="sign-in-title">
     <div class="sign-in-layout">
-      <div class="sign-in-brand" aria-label="Money Buckets">
+      <RouterLink to="/" class="sign-in-brand" aria-label="Money Buckets home">
         <img :src="logoUrl" alt="" class="sign-in-logo" width="36" height="36" />
         <span>Money Buckets</span>
-      </div>
+      </RouterLink>
 
       <section class="panel sign-in-card">
         <h1 id="sign-in-title">Your finances, together.</h1>
@@ -82,6 +82,10 @@ async function createAccount() {
 
 .sign-in-brand {
   display: flex;
+  width: fit-content;
+  margin-inline: auto;
+  color: var(--app-text);
+  text-decoration: none;
   align-items: center;
   justify-content: center;
   gap: 0.75rem;

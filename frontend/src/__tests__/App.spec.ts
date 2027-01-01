@@ -4,7 +4,12 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import App from '../App.vue'
 import { getCurrentUser } from '../api/UserService'
 
-const auth = vi.hoisted(() => ({ isLoaded: false, isSignedIn: false }))
+const auth = vi.hoisted(() => ({
+  isLoaded: false,
+  isSignedIn: false,
+  hasInvitation: false,
+  mightBeSignedIn: false,
+}))
 
 vi.mock('../auth', async () => {
   const { ref } = await import('vue')
@@ -13,6 +18,8 @@ vi.mock('../auth', async () => {
       getAccessToken: async () => null,
       isLoaded: ref(auth.isLoaded),
       isSignedIn: ref(auth.isSignedIn),
+      hasInvitation: () => auth.hasInvitation,
+      mightBeSignedIn: () => auth.mightBeSignedIn,
     }),
   }
 })
@@ -24,7 +31,9 @@ vi.mock('../api/UserService', () => ({
   finishOnboarding: vi.fn<() => Promise<{ onboarded: boolean }>>(),
 }))
 
+vi.mock('../views/LoginPage.vue', () => ({ default: { template: '<p>Going to WorkOS</p>' } }))
 vi.mock('../views/SignInPage.vue', () => ({ default: { template: '<p>Sign in page</p>' } }))
+vi.mock('../views/LandingPage.vue', () => ({ default: { template: '<p>Landing page</p>' } }))
 
 enableAutoUnmount(afterEach)
 
@@ -46,6 +55,8 @@ async function mountAt(path: string) {
 
 beforeEach(() => {
   vi.mocked(getCurrentUser).mockResolvedValue({ onboarded: true })
+  auth.hasInvitation = false
+  auth.mightBeSignedIn = false
 })
 
 describe('app', () => {
@@ -56,11 +67,41 @@ describe('app', () => {
     expect((await mountAt('/privacy')).text()).toBe('Privacy')
   })
 
-  it('asks someone signed out to sign in everywhere else', async () => {
+  it('shows the landing page to someone signed out at the root', async () => {
     auth.isLoaded = true
     auth.isSignedIn = false
 
+    expect((await mountAt('/')).text()).toBe('Landing page')
+  })
+
+  it('shows the landing page right away to a browser with no session', async () => {
+    auth.isLoaded = false
+    auth.isSignedIn = false
+
+    expect((await mountAt('/')).text()).toBe('Landing page')
+  })
+
+  it('waits for the sign-in to load when the browser may have a session', async () => {
+    auth.isLoaded = false
+    auth.isSignedIn = false
+    auth.mightBeSignedIn = true
+
+    expect((await mountAt('/')).text()).not.toContain('Landing page')
+  })
+
+  it('shows the sign-in page for an invitation link at the root', async () => {
+    auth.isLoaded = true
+    auth.isSignedIn = false
+    auth.hasInvitation = true
+
     expect((await mountAt('/')).text()).toBe('Sign in page')
+  })
+
+  it('sends someone signed out straight to signing in everywhere else', async () => {
+    auth.isLoaded = true
+    auth.isSignedIn = false
+
+    expect((await mountAt('/accounts')).text()).toBe('Going to WorkOS')
   })
 
   it('shows the app to someone signed in', async () => {

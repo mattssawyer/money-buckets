@@ -3,7 +3,11 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import LoginPage from '../views/LoginPage.vue'
 
-const auth = vi.hoisted(() => ({ isSignedIn: false, signIn: vi.fn<() => void>() }))
+const auth = vi.hoisted(() => ({
+  isSignedIn: false,
+  hasInvitation: false,
+  signIn: vi.fn<() => void>(),
+}))
 
 vi.mock('../auth', async () => {
   const { ref } = await import('vue')
@@ -11,6 +15,7 @@ vi.mock('../auth', async () => {
     useAuth: () => ({
       isLoaded: ref(true),
       isSignedIn: ref(auth.isSignedIn),
+      hasInvitation: () => auth.hasInvitation,
       signIn: auth.signIn,
     }),
   }
@@ -20,6 +25,9 @@ enableAutoUnmount(afterEach)
 
 beforeEach(() => {
   vi.clearAllMocks()
+  auth.isSignedIn = false
+  auth.hasInvitation = false
+  window.history.replaceState({}, '', '/accounts')
 })
 
 async function open() {
@@ -43,6 +51,24 @@ describe('login page', () => {
     await open()
 
     expect(auth.signIn).toHaveBeenCalled()
+  })
+
+  it('leaves the landing page behind it, so Back doesn’t bounce into WorkOS again', async () => {
+    const router = await open()
+    expect(window.location.pathname).toBe('/')
+
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/')
+  })
+
+  it('keeps the address of an invitation, which signing in reads', async () => {
+    auth.hasInvitation = true
+    window.history.replaceState({}, '', '/login?invitation_token=inv_123')
+
+    await open()
+
+    expect(window.location.search).toBe('?invitation_token=inv_123')
   })
 
   it('goes home when already signed in', async () => {

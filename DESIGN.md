@@ -253,8 +253,16 @@ A large net worth chart with a time range, then three columns: Invested, Cash an
 ### Settings
 One column of cards: Connected banks, Your account, Your data, and Delete account alone at the bottom. Banks are managed here. A bank that needs signing in says so and has a black button; Disconnect is in its menu and asks first. Only real settings belong here, with nothing to fill the page out.
 
+### Landing page
+The public page at `/` for someone signed out (`LandingPage.vue`) is the one place that's loud. A black top stands for a month's pay, and the four bucket colors pour out of it at full strength, every band to scale (`landing/pour.ts`), each running down to what it pays for. It's the money flow turned on its end, so buckets keep their colors and names and nothing else gets a color. Headings are bigger than the app's type scale. All figures are made up and add up.
+
+- The money pours in once as the page opens, with a soft edge, then holds still while the reader scrolls.
+- In the black top, sample transactions get their bucket's tile and drop into its color (`FallingTransactions.vue`), beside the headline on computers and under the form below 1200px. It loops, so it has a pause button, and it stops once scrolled past.
+- With reduced motion the bands are there from the start and a few sorted transactions sit still.
+- Copy says what the app does today. Sign in goes straight to WorkOS, and so does opening one of the app's pages while signed out.
+
 ### Before the app
-Sign-in, setup (`/welcome`) and the legal pages have no sidebar. Setup is one 30rem card a step at a time, with the steps and how far along they are underneath. Connecting a bank is required; the plan and investments can wait.
+The page an invitation link opens, setup (`/welcome`) and the legal pages have no sidebar. Setup is one 30rem card a step at a time, with the steps and how far along they are underneath. Connecting a bank is required; the plan and investments can wait.
 
 ## Components
 
@@ -305,7 +313,7 @@ The figures beside a chart always say the numbers in text, and a name goes with 
 
 ## Motion
 
-Motion shows that data arrived or changed. The timeline is drawn left to right, the ring draws and the bars fill, once, in about half a second. After that figures roll and arcs glide when the account or period changes. Hover states take 120 to 150ms. Sheets open in 420ms and close in 280ms on `cubic-bezier(0.32, 0.72, 0, 1)`. Pages and tabs switch without an animation. All of it is off under `prefers-reduced-motion`.
+Motion shows that data arrived or changed. The timeline is drawn left to right, the ring draws and the bars fill, once, in about half a second. After that figures roll and arcs glide when the account or period changes. Hover states take 120 to 150ms. Sheets open in 420ms and close in 280ms on `cubic-bezier(0.32, 0.72, 0, 1)`. Pages and tabs switch without an animation. Only the landing page has anything that loops. All of it is off under `prefers-reduced-motion`.
 
 ## Words
 

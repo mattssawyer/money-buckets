@@ -6,6 +6,8 @@ type AuthClient = Awaited<ReturnType<typeof createClient>>
 const user = shallowRef<User | null>(null)
 const isLoaded = ref(false)
 let client: AuthClient | undefined
+let started = () => {}
+const ready = new Promise<void>((resolve) => (started = resolve))
 
 /**
  * Starts the WorkOS AuthKit session: finishes a sign-in when WorkOS redirects back with a code,
@@ -23,6 +25,7 @@ export async function startAuth(clientId: string): Promise<void> {
   })
   user.value = client.getUser()
   isLoaded.value = true
+  started()
 }
 
 /** A fresh access token for the API, or null when signed out. */
@@ -42,8 +45,20 @@ function invitation(): { invitationToken?: string } {
   return invitationToken ? { invitationToken } : {}
 }
 
-/** Sends the user to WorkOS to sign in. */
+/**
+ * Whether this browser could be signed in, known before WorkOS answers: it has a session from
+ * before, or it's coming back from WorkOS with a code. If not, the visitor is signed out.
+ */
+function mightBeSignedIn(): boolean {
+  return (
+    window.localStorage.getItem('workos:refresh-token') !== null ||
+    new URLSearchParams(window.location.search).has('code')
+  )
+}
+
+/** Sends the user to WorkOS to sign in, once it's ready if they ask before then. */
 async function signIn(): Promise<void> {
+  await ready
   await client?.signIn(invitation())
 }
 
@@ -52,7 +67,7 @@ async function signUp(): Promise<void> {
   await client?.signUp(invitation())
 }
 
-/** Ends the session at WorkOS and comes back to the sign-in page. */
+/** Ends the session at WorkOS and comes back to the landing page. */
 function signOut(): void {
   if (client?.getUser()) {
     client.signOut({ returnTo: `${window.location.origin}/` })
@@ -68,6 +83,7 @@ export function useAuth() {
     isSignedIn: computed(() => user.value !== null),
     getAccessToken,
     hasInvitation: () => invitation().invitationToken !== undefined,
+    mightBeSignedIn,
     signIn,
     signUp,
     signOut,
