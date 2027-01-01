@@ -4,6 +4,7 @@ import PrimeVue from 'primevue/config'
 import RecurringDialog from '../RecurringDialog.vue'
 import {
   answerRecurringCandidate,
+  getPayeeTransactions,
   getRecurringCandidates,
   getRecurringTransactions,
   undoRecurringAnswer,
@@ -13,6 +14,7 @@ import {
 
 vi.mock('../../api/PlaidService', () => ({
   answerRecurringCandidate: vi.fn<() => void>(),
+  getPayeeTransactions: vi.fn<() => void>(),
   getRecurringCandidates: vi.fn<() => void>(),
   getRecurringTransactions: vi.fn<() => void>(),
   undoRecurringAnswer: vi.fn<() => void>(),
@@ -86,25 +88,25 @@ function mountDialog(props: { visible: boolean; accountId?: string; accountLabel
   })
 }
 
-function rowTexts(wrapper: ReturnType<typeof mountDialog>) {
-  return wrapper.findAll('li.row').map((row) => row.text())
+type Wrapper = ReturnType<typeof mountDialog>
+
+/** Names in one of the groups, or in the lists of guesses or ruled-out payees. */
+const names = (wrapper: Wrapper, within: string) =>
+  wrapper.findAll(`${within} :is(.name, .question)`).map((name) => name.text())
+const repeating = (wrapper: Wrapper) => names(wrapper, '.columns')
+const guesses = (wrapper: Wrapper) => names(wrapper, '.guesses')
+const ruledOut = (wrapper: Wrapper) =>
+  wrapper.find('.dismissed-toggle').exists() ? wrapper.get('.dismissed-toggle').text() : ''
+
+async function open(wrapper: Wrapper, name: string) {
+  const row = wrapper.findAll('button.row').find((element) => element.text().includes(name))
+  if (!row) throw new Error(`No row for ${name}`)
+  await row.trigger('click')
+  await flushPromises()
 }
 
-function tabs(wrapper: ReturnType<typeof mountDialog>) {
-  return wrapper.findAll('[role="tab"]').map((tab) => tab.text())
-}
-
-async function showTab(wrapper: ReturnType<typeof mountDialog>, label: string) {
-  const tab = wrapper.findAll('[role="tab"]').find((element) => element.text().startsWith(label))
-  if (!tab) throw new Error(`No ${label} tab`)
-  await tab.trigger('click')
-}
-
-async function open(wrapper: ReturnType<typeof mountDialog>, name: string) {
-  const button = wrapper.findAll('button.name').find((element) => element.text() === name)
-  if (!button) throw new Error(`No row for ${name}`)
-  await button.trigger('click')
-}
+const answerNo = (wrapper: Wrapper, name: string) =>
+  wrapper.get(`button[aria-label="No, ${name} doesn’t repeat"]`).trigger('click')
 
 function button(wrapper: ReturnType<typeof mountDialog>, label: string) {
   const found = wrapper.findAll('button').find((element) => element.text() === label)
@@ -116,6 +118,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(getRecurringTransactions).mockResolvedValue([youtube, power])
   vi.mocked(getRecurringCandidates).mockResolvedValue([cursor, rent])
+  vi.mocked(getPayeeTransactions).mockResolvedValue({ transactions: [], total: 0 })
 })
 
 describe('recurring dialog', () => {
@@ -132,101 +135,120 @@ describe('recurring dialog', () => {
     expect(wrapper.text()).toContain('Checking ••1234')
   })
 
-  it('keeps what’s recurring, what might be, and what you ruled out in separate lists', async () => {
+  it('asks about guesses first, and folds what you ruled out away', async () => {
     const wrapper = mountDialog({ visible: true })
     await flushPromises()
 
-    expect(tabs(wrapper)).toEqual(['Recurring 2', 'Possibly recurring 1', 'Not recurring 1'])
-    expect(rowTexts(wrapper)).toEqual([
-      'Alabama PowerMonthly · Next Oct 17-$155.59Not recurring',
-      'Sterling GroupEvery 3 months · Next Dec 29 · Confirmed by you-$1,554.91Not recurring',
-    ])
+    expect(guesses(wrapper)).toEqual(['Does Cursor repeat?'])
+    expect(wrapper.get('.guesses .meta').text()).toBe('-$20.00 · Looks monthly')
+    // Soonest first.
+    expect(repeating(wrapper)).toEqual(['Alabama Power', 'Sterling Group'])
+    expect(ruledOut(wrapper)).toBe('Not recurring (1)')
+    expect(wrapper.text()).not.toContain('YouTube')
 
-    await showTab(wrapper, 'Possibly recurring')
-    expect(rowTexts(wrapper)).toEqual(['CursorMonthly? · Last Sep 1-$20.00YesNo'])
-
-    await showTab(wrapper, 'Not recurring')
-    expect(rowTexts(wrapper)).toEqual(['YouTubeLast Sep 17-$13.99Undo'])
+    await wrapper.get('.dismissed-toggle').trigger('click')
+    expect(names(wrapper, '#recurring-dismissed')).toEqual(['YouTube'])
   })
 
-  it('moves a row to its new list in one click, then catches up without a loading state', async () => {
+  it('adds up what goes out in a month, by what it’s for, without pay', async () => {
+    vi.mocked(getRecurringTransactions).mockResolvedValue([
+      { ...power, share_percent: 50 },
+      { ...power, stream_id: 'tv', merchant_name: 'TV', amount: 10, plan_line: 'Subscriptions' },
+      {
+        ...power,
+        stream_id: 'pay',
+        merchant_name: 'Payroll',
+        amount: -2000,
+        frequency: 'SEMI_MONTHLY',
+        is_inflow: true,
+        plan_line: null,
+        plan_bucket: null,
+        kind: 'PAYCHECK',
+      },
+    ])
+    vi.mocked(getRecurringCandidates).mockResolvedValue([rent])
     const wrapper = mountDialog({ visible: true })
     await flushPromises()
 
+    // Half of 155.59 and a third of 1,554.91, then 10.
+    expect(wrapper.findAll('.group-heading').map((heading) => heading.text())).toEqual([
+      'Bills$596 a month',
+      'Subscriptions$10 a month · $120 a year',
+      'Pay$4,000 a month',
+    ])
+    expect(wrapper.get('.goes-out').text()).toBe('$606goes out a month')
+    expect(wrapper.get('button.row').text()).toContain('Utilities · Your 50%')
+    expect(wrapper.get('button.row .amount').text()).toBe('-$77.80')
+  })
+
+  it('moves a guess in one click, then catches up without a loading state', async () => {
+    const wrapper = mountDialog({ visible: true })
+    await flushPromises()
     let saveAnswer: () => void = () => {}
     vi.mocked(answerRecurringCandidate).mockReturnValueOnce(
       new Promise((resolve) => (saveAnswer = resolve)),
     )
-    await wrapper.get('button[aria-label="Not recurring: Alabama Power"]').trigger('click')
-    await flushPromises()
+    await wrapper.get('button[aria-label="Yes, Cursor repeats"]').trigger('click')
 
-    // The row has moved before the save is even answered.
-    expect(tabs(wrapper)).toEqual(['Recurring 1', 'Possibly recurring 1', 'Not recurring 2'])
+    // It has moved before the save is even answered.
+    expect(guesses(wrapper)).toEqual([])
+    expect(repeating(wrapper)).toContain('Cursor')
     expect(getRecurringTransactions).toHaveBeenCalledTimes(1)
 
-    vi.mocked(getRecurringTransactions).mockResolvedValue([
-      youtube,
-      { ...power, status: 'DISMISSED' },
-    ])
+    vi.mocked(getRecurringCandidates).mockResolvedValue([rent, { ...cursor, status: 'CONFIRMED' }])
     saveAnswer()
     await flushPromises()
-
     expect(answerRecurringCandidate).toHaveBeenLastCalledWith(
-      { kind: 'BILL', merchant_key: 'alabama power' },
-      false,
+      { kind: 'BILL', merchant_key: 'cursor' },
+      true,
     )
     expect(getRecurringTransactions).toHaveBeenCalledTimes(2)
-    expect(wrapper.find('[role="status"]').exists()).toBe(false)
-    expect(tabs(wrapper)).toEqual(['Recurring 1', 'Possibly recurring 1', 'Not recurring 2'])
+    expect(wrapper.find('[role="status"][aria-label="Loading recurring"]').exists()).toBe(false)
+    expect(repeating(wrapper)).toContain('Cursor')
   })
 
   it('keeps an answer when a load asked before it arrives after it', async () => {
     const wrapper = mountDialog({ visible: true })
     await flushPromises()
 
-    // Saving in the editor starts a quiet load; it's still on its way when the answer is given.
+    // A change in the panel starts a quiet load; it's still on its way when the answer is given.
     let finishLoad: (streams: RecurringStream[]) => void = () => {}
-    await open(wrapper, 'Sterling Group')
-    await wrapper.get('select[aria-label="Frequency"]').setValue('MONTHLY')
     vi.mocked(getRecurringTransactions).mockReturnValueOnce(
       new Promise((resolve) => (finishLoad = resolve)),
     )
-    await button(wrapper, 'Save').trigger('click')
-    await flushPromises()
-
-    vi.mocked(getRecurringTransactions).mockResolvedValue([
-      youtube,
-      { ...power, status: 'DISMISSED' },
-    ])
-    await wrapper.get('button[aria-label="Not recurring: Alabama Power"]').trigger('click')
+    await wrapper.getComponent({ name: 'TransactionPanel' }).vm.$emit('changed')
+    vi.mocked(getRecurringCandidates).mockResolvedValue([rent, { ...cursor, status: 'DISMISSED' }])
+    await answerNo(wrapper, 'Cursor')
     await flushPromises()
     finishLoad([youtube, power])
     await flushPromises()
 
-    expect(tabs(wrapper)).toEqual(['Recurring 1', 'Possibly recurring 1', 'Not recurring 2'])
+    expect(guesses(wrapper)).toEqual([])
+    expect(ruledOut(wrapper)).toBe('Not recurring (2)')
   })
 
   it('catches up once the last of several answers settles, even when that one failed', async () => {
+    const gym = { ...cursor, stream_id: 'gym', merchant_name: 'Gym', merchant_key: 'gym' }
+    vi.mocked(getRecurringCandidates).mockResolvedValue([cursor, gym])
     const wrapper = mountDialog({ visible: true })
     await flushPromises()
-    let savePower: () => void = () => {}
-    let failRent: (error: Error) => void = () => {}
+    let saveCursor: () => void = () => {}
+    let failGym: (error: Error) => void = () => {}
     vi.mocked(answerRecurringCandidate)
-      .mockReturnValueOnce(new Promise((resolve) => (savePower = resolve)))
-      .mockReturnValueOnce(new Promise((_, reject) => (failRent = reject)))
+      .mockReturnValueOnce(new Promise((resolve) => (saveCursor = resolve)))
+      .mockReturnValueOnce(new Promise((_, reject) => (failGym = reject)))
 
-    await wrapper.get('button[aria-label="Not recurring: Alabama Power"]').trigger('click')
-    await wrapper.get('button[aria-label="Not recurring: Sterling Group"]').trigger('click')
-    savePower()
+    await answerNo(wrapper, 'Cursor')
+    await answerNo(wrapper, 'Gym')
+    saveCursor()
     await flushPromises()
-    // Rent's answer is still being saved, so a load now would show its row as it was.
+    // The gym's answer is still being saved, so a load now would show its row as it was.
     expect(getRecurringTransactions).toHaveBeenCalledTimes(1)
 
-    failRent(new Error('offline'))
+    failGym(new Error('offline'))
     await flushPromises()
-
     expect(getRecurringTransactions).toHaveBeenCalledTimes(2)
-    expect(wrapper.text()).toContain('We couldn’t save your answer for Sterling Group.')
+    expect(wrapper.text()).toContain('We couldn’t save your answer for Gym.')
   })
 
   it('passes on an answer that’s saved after the dialog has closed', async () => {
@@ -236,14 +258,12 @@ describe('recurring dialog', () => {
     vi.mocked(answerRecurringCandidate).mockReturnValueOnce(
       new Promise((resolve) => (saveAnswer = resolve)),
     )
-
-    await wrapper.get('button[aria-label="Not recurring: Alabama Power"]').trigger('click')
+    await answerNo(wrapper, 'Cursor')
     await wrapper.setProps({ visible: false })
     expect(wrapper.emitted('changed')).toBeUndefined()
 
     saveAnswer()
     await flushPromises()
-
     expect(wrapper.emitted('changed')).toHaveLength(1)
     expect(getRecurringTransactions).toHaveBeenCalledTimes(1)
   })
@@ -252,7 +272,7 @@ describe('recurring dialog', () => {
     vi.mocked(getRecurringCandidates).mockResolvedValue([{ ...cursor, status: 'DISMISSED' }])
     const wrapper = mountDialog({ visible: true })
     await flushPromises()
-    await showTab(wrapper, 'Not recurring')
+    await wrapper.get('.dismissed-toggle').trigger('click')
 
     // Saves stay unanswered here, so this is where the rows go before the server is heard from.
     vi.mocked(undoRecurringAnswer).mockReturnValue(new Promise(() => {}))
@@ -264,7 +284,9 @@ describe('recurring dialog', () => {
 
     expect(undoRecurringAnswer).toHaveBeenCalledWith({ kind: 'BILL', merchant_key: 'youtube' })
     expect(undoRecurringAnswer).toHaveBeenCalledWith({ kind: 'BILL', merchant_key: 'cursor' })
-    expect(tabs(wrapper)).toEqual(['Recurring 2', 'Possibly recurring 1', 'Not recurring 0'])
+    expect(repeating(wrapper)).toContain('YouTube')
+    expect(guesses(wrapper)).toEqual(['Does Cursor repeat?'])
+    expect(ruledOut(wrapper)).toBe('')
   })
 
   it('tells what’s behind it to load again once, when it closes, and only if something changed', async () => {
@@ -275,7 +297,7 @@ describe('recurring dialog', () => {
 
     await wrapper.setProps({ visible: true })
     await flushPromises()
-    await wrapper.get('button[aria-label="Not recurring: Alabama Power"]').trigger('click')
+    await answerNo(wrapper, 'Cursor')
     await flushPromises()
     expect(wrapper.emitted('changed')).toBeUndefined()
 
@@ -283,42 +305,31 @@ describe('recurring dialog', () => {
     expect(wrapper.emitted('changed')).toHaveLength(1)
   })
 
-  it('puts the row back and says so when an answer can’t be saved, and offers none without a payee', async () => {
-    vi.mocked(getRecurringTransactions).mockResolvedValue([
-      power,
-      { ...power, stream_id: 'unnamed', merchant_name: 'Mystery', kind: null, merchant_key: null },
-    ])
+  it('puts the row back and says so when an answer can’t be saved', async () => {
     vi.mocked(answerRecurringCandidate).mockRejectedValueOnce(new Error('offline'))
     const wrapper = mountDialog({ visible: true })
     await flushPromises()
-
-    expect(wrapper.find('button[aria-label="Not recurring: Mystery"]').exists()).toBe(false)
-
-    await wrapper.get('button[aria-label="Not recurring: Alabama Power"]').trigger('click')
+    await answerNo(wrapper, 'Cursor')
     await flushPromises()
 
-    expect(wrapper.text()).toContain(
-      'We couldn’t save your answer for Alabama Power. Please try again.',
-    )
-    expect(tabs(wrapper)[0]).toBe('Recurring 3')
+    expect(wrapper.text()).toContain('We couldn’t save your answer for Cursor. Please try again.')
+    expect(guesses(wrapper)).toEqual(['Does Cursor repeat?'])
     await wrapper.setProps({ visible: false })
     expect(wrapper.emitted('changed')).toBeUndefined()
   })
 
-  it('lets you change how often a payee is paid, then catches up without a loading state', async () => {
+  it('opens a payee, and lists how often it’s paid once that’s changed', async () => {
     const wrapper = mountDialog({ visible: true })
     await flushPromises()
-
     await open(wrapper, 'Sterling Group')
-    const save = button(wrapper, 'Save')
-    expect(save.attributes('disabled')).toBeDefined()
+    const repeats = wrapper.findAll('select').find((each) => each.html().includes('QUARTERLY'))!
+    expect((repeats.element as HTMLSelectElement).value).toBe('QUARTERLY')
 
-    await wrapper.get('select[aria-label="Frequency"]').setValue('MONTHLY')
     vi.mocked(getRecurringCandidates).mockResolvedValue([
       cursor,
       { ...rent, frequency: 'MONTHLY', frequency_set: true, next_date: '2026-10-29' },
     ])
-    await save.trigger('click')
+    await repeats.setValue('MONTHLY')
     await flushPromises()
 
     expect(answerRecurringCandidate).toHaveBeenCalledWith(
@@ -327,52 +338,16 @@ describe('recurring dialog', () => {
       'MONTHLY',
     )
     expect(getRecurringTransactions).toHaveBeenCalledTimes(2)
-    expect(rowTexts(wrapper)[1]).toContain('Monthly · Next Oct 29 · Confirmed by you')
+    const row = wrapper.findAll('button.row').find((each) => each.text().includes('Sterling'))!
+    expect(row.text()).toContain('Next Oct 29')
+    expect(row.text()).toContain('Monthly')
   })
 
-  it('hands a frequency you set back to automatic', async () => {
-    vi.mocked(getRecurringTransactions).mockResolvedValue([
-      { ...power, frequency: 'QUARTERLY', frequency_set: true },
-    ])
-    vi.mocked(getRecurringCandidates).mockResolvedValue([{ ...rent, frequency_set: true }])
-    const wrapper = mountDialog({ visible: true })
-    await flushPromises()
-
-    await open(wrapper, 'Alabama Power')
-    await button(wrapper, 'Go back to automatic').trigger('click')
-    await flushPromises()
-    // Plaid's stream needs no answer; a payee you confirmed keeps its yes.
-    expect(undoRecurringAnswer).toHaveBeenCalledWith({
-      kind: 'BILL',
-      merchant_key: 'alabama power',
-    })
-
-    await open(wrapper, 'Sterling Group')
-    await button(wrapper, 'Go back to automatic').trigger('click')
-    await flushPromises()
-    expect(answerRecurringCandidate).toHaveBeenCalledWith(
-      { kind: 'BILL', merchant_key: 'sterling group' },
-      true,
-    )
-  })
-
-  it('keeps the editor open and says so when saving there fails', async () => {
-    vi.mocked(answerRecurringCandidate).mockRejectedValueOnce(new Error('offline'))
-    const wrapper = mountDialog({ visible: true })
-    await flushPromises()
-
-    await open(wrapper, 'Alabama Power')
-    await button(wrapper, 'It doesn’t repeat').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('We couldn’t save that. Please try again.')
-  })
-
-  it('still lists Plaid’s streams when candidates can’t be loaded, and offers a retry when streams can’t', async () => {
+  it('still lists Plaid’s streams when guesses can’t be loaded, and offers a retry when streams can’t', async () => {
     vi.mocked(getRecurringCandidates).mockRejectedValue(new Error('offline'))
     const wrapper = mountDialog({ visible: true })
     await flushPromises()
-    expect(tabs(wrapper)).toEqual(['Recurring 1', 'Possibly recurring 0', 'Not recurring 1'])
+    expect(repeating(wrapper)).toEqual(['Alabama Power'])
 
     vi.mocked(getRecurringTransactions).mockRejectedValueOnce(new Error('offline'))
     await wrapper.setProps({ accountId: 'savings' })
@@ -381,6 +356,6 @@ describe('recurring dialog', () => {
 
     await button(wrapper, 'Try again').trigger('click')
     await flushPromises()
-    expect(tabs(wrapper)[0]).toBe('Recurring 1')
+    expect(repeating(wrapper)).toEqual(['Alabama Power'])
   })
 })

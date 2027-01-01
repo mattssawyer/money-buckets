@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import RecurringList from '../components/RecurringList.vue'
 import TransactionsList from '../components/TransactionsList.vue'
-import type { TransactionType } from '../api/PlaidService'
+import { isTransactionType, type TransactionType } from '../api/PlaidService'
 import { accountLabel, useSelectedAccount } from '../accounts/useSelectedAccount'
 import { lastActivityList, type ActivityList } from '../activityList'
 import { refreshSidebar } from '../sidebar'
@@ -14,13 +14,29 @@ const route = useRoute()
 const list = ref<ActivityList>('transactions')
 /** The one type of transaction listed, or all of them. */
 const transactionType = ref<TransactionType>()
-const recurringStart = ref<'recurring' | 'possible'>('recurring')
+/**
+ * What a link narrowed the transactions to: one account or, when empty, every one. It holds only
+ * for that visit, so it doesn't change the account the other pages show.
+ */
+const linkedAccountId = ref<string>()
 // Both lists keep their place once opened, like the pages themselves.
 const opened = ref(new Set<ActivityList>())
 const transactions = useTemplateRef('transactions')
 const recurring = useTemplateRef('recurring')
+const page = useTemplateRef('page')
 const { accounts, selectedAccountId, load, follow, select } = useSelectedAccount()
 void load()
+const shownAccountId = computed(() =>
+  linkedAccountId.value === undefined || list.value === 'recurring'
+    ? selectedAccountId.value
+    : linkedAccountId.value || undefined,
+)
+/** The transactions keep their account while the other list shows. */
+const transactionsAccountId = computed(() =>
+  linkedAccountId.value === undefined
+    ? selectedAccountId.value
+    : linkedAccountId.value || undefined,
+)
 
 /** The full sidebar has both lists; without it they're tabs on a page called Activity. */
 const tabbed = useMediaQuery(NARROW_QUERY)
@@ -30,32 +46,49 @@ const title = computed(() => {
 })
 const offersAccountChoice = computed(() => accounts.value.length > 1)
 
-// Which list shows is in the address. A link can also ask for every transaction, or for one of the
-// recurring lists; otherwise each is as it was left.
+// Which list shows is in the address. A link can also ask for every transaction, one bucket's or one
+// account's, or for the top of the recurring list; otherwise each is as it was left.
 watch(
-  () => [route.name, route.query.show] as const,
-  ([name, asked]) => {
-    if (name !== 'transactions' && name !== 'recurring') return
+  () => (route.name === 'transactions' || route.name === 'recurring' ? route.fullPath : ''),
+  async (path) => {
+    if (!path) return
+    const name = route.name as ActivityList
+    const { type, account, show } = route.query
+    const asksFor = name === 'transactions' && (type || account || show)
     list.value = name
     lastActivityList.value = name
     opened.value.add(name)
-    if (name === 'transactions' && asked === 'all') transactionType.value = undefined
-    if (name === 'recurring' && (asked === 'recurring' || asked === 'possible')) {
-      recurringStart.value = asked
-      recurring.value?.show(asked)
+    if (asksFor) {
+      transactionType.value = isTransactionType(type) ? type : undefined
+      if (typeof account === 'string') linkedAccountId.value = account
+      else linkedAccountId.value = type ? '' : undefined
+    } else if (name === 'transactions' && linkedAccountId.value !== undefined) {
+      // Back to the page itself, without what the last link narrowed it to.
+      transactionType.value = undefined
+      linkedAccountId.value = undefined
     }
+    if (!asksFor && !show) return
+    // After the frame has put the page back to where it was scrolled.
+    await nextTick()
+    if (page.value) page.value.scrollTop = 0
   },
-  { immediate: true },
+  { immediate: true, flush: 'post' },
 )
 
 function onAccountChange(event: Event) {
-  if (event.target instanceof HTMLSelectElement) select(event.target.value || undefined)
+  if (!(event.target instanceof HTMLSelectElement)) return
+  if (list.value === 'transactions') linkedAccountId.value = undefined
+  select(event.target.value || undefined)
 }
 
 /** Loads the lists again behind what's on screen. */
 async function refresh() {
-  // A different account loads the lists by itself.
-  const lists = follow() ? [] : [transactions.value?.refresh(), recurring.value?.refresh()]
+  // A different account loads the lists by itself, unless a link chose the transactions' account.
+  const moved = follow()
+  const lists = [
+    moved && linkedAccountId.value === undefined ? undefined : transactions.value?.refresh(),
+    moved ? undefined : recurring.value?.refresh(),
+  ]
   await Promise.all([load({ quiet: true }), ...lists])
 }
 defineExpose({ refresh })
@@ -68,13 +101,13 @@ function onChanged(from: ActivityList) {
 </script>
 
 <template>
-  <main class="activity-page page-scroller" aria-labelledby="activity-heading">
+  <main ref="page" class="activity-page page-scroller" aria-labelledby="activity-heading">
     <PageHeader :title="title" heading-id="activity-heading">
       <select
         v-if="!tabbed && offersAccountChoice"
         class="quiet-select"
         aria-label="Account"
-        :value="selectedAccountId ?? ''"
+        :value="shownAccountId ?? ''"
         @change="onAccountChange"
       >
         <option value="">All tracked accounts</option>
@@ -97,7 +130,7 @@ function onChanged(from: ActivityList) {
         v-if="offersAccountChoice"
         class="quiet-select"
         aria-label="Account"
-        :value="selectedAccountId ?? ''"
+        :value="shownAccountId ?? ''"
         @change="onAccountChange"
       >
         <option value="">All tracked accounts</option>
@@ -112,18 +145,16 @@ function onChanged(from: ActivityList) {
       v-show="list === 'transactions'"
       ref="transactions"
       v-model:type="transactionType"
-      inline
-      :account-id="selectedAccountId"
+      :account-id="transactionsAccountId"
+      :accounts="accounts"
       @changed="onChanged('transactions')"
     />
     <RecurringList
       v-if="opened.has('recurring')"
       v-show="list === 'recurring'"
       ref="recurring"
-      class="recurring-list"
-      inline
       :account-id="selectedAccountId"
-      :start-on="recurringStart"
+      :accounts="accounts"
       @changed="onChanged('recurring')"
     />
   </main>
@@ -143,12 +174,6 @@ function onChanged(from: ActivityList) {
 
 .activity-page > :not(.page-header) {
   flex: none;
-}
-
-/* A name and an amount are easier to match up when they aren't a whole screen apart. */
-.recurring-list {
-  width: 100%;
-  max-width: 52rem;
 }
 
 .controls {

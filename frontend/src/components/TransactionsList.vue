@@ -6,9 +6,10 @@ import DataTable, { type DataTablePageEvent } from 'primevue/datatable'
 import Message from 'primevue/message'
 import PayeeIcon from './PayeeIcon.vue'
 import SkeletonRows from './SkeletonRows.vue'
-import TransactionEditor from './TransactionEditor.vue'
+import TransactionPanel from './TransactionPanel.vue'
 import {
   getTransactionPage,
+  type PlaidAccount,
   type PlaidTransaction,
   type TransactionType,
 } from '../api/PlaidService'
@@ -19,7 +20,7 @@ import {
   formatTransactionAmount,
   transactionLabel,
 } from '../api/plaidLabels'
-import { PHONE_QUERY, useMediaQuery } from '../useMediaQuery'
+import { NARROW_QUERY, PHONE_QUERY, useMediaQuery } from '../useMediaQuery'
 
 const PAGE_SIZE = 50
 
@@ -53,17 +54,19 @@ const TYPES: { id?: TransactionType; label: string; color?: string; empty: strin
   { id: 'MONEY_IN', label: 'Money in', empty: 'No money in yet.' },
 ]
 
-/** Every transaction: a table a page at a time, or on phones one list that keeps going. */
+/**
+ * Every transaction: a table a page at a time, or on phones one list that keeps going. Picking one
+ * shows it beside the list, or over it on narrower screens.
+ */
 const { accountId } = defineProps<{
   accountId?: string
-  /** Part of a page that scrolls, rather than scrolling by itself in a dialog. */
-  inline?: boolean
+  accounts?: readonly PlaidAccount[]
 }>()
 const emit = defineEmits<{
   /** A payee was corrected or answered, so other views of it should load again. */
   changed: []
 }>()
-const total = defineModel<number>('total', { default: 0 })
+const total = ref(0)
 /** The one type of transaction listed, or all of them. */
 const type = defineModel<TransactionType>('type')
 
@@ -75,8 +78,9 @@ const loading = ref(false)
 const loadingMore = ref(false)
 const moreFailed = ref(false)
 const error = ref('')
-const editing = ref<PlaidTransaction>()
-const editorVisible = ref(false)
+const picked = ref<PlaidTransaction>()
+const panelVisible = ref(false)
+const overlaid = useMediaQuery(NARROW_QUERY)
 const compact = useMediaQuery(PHONE_QUERY)
 const end = useTemplateRef<HTMLElement>('end')
 
@@ -93,12 +97,21 @@ function chooseType(event: MouseEvent, next?: TransactionType) {
   }
 }
 
-function edit(transaction: PlaidTransaction) {
-  editing.value = transaction
-  editorVisible.value = true
+function pick(transaction: PlaidTransaction) {
+  picked.value = transaction
+  panelVisible.value = true
 }
 
-function onEdited() {
+/** Whether a row is the one beside the list. */
+function isPicked(transaction: PlaidTransaction) {
+  return (
+    !overlaid.value &&
+    panelVisible.value &&
+    transaction.transaction_id === picked.value?.transaction_id
+  )
+}
+
+function onPanelChanged() {
   void refresh()
   emit('changed')
 }
@@ -248,185 +261,194 @@ function compactMeta(transaction: PlaidTransaction) {
 </script>
 
 <template>
-  <div class="transactions" :class="{ 'transactions-inline': inline }">
-    <div class="types" role="group" aria-label="Type of transaction">
-      <button
-        v-for="option in TYPES"
-        :key="option.label"
-        type="button"
-        class="type"
-        :aria-pressed="type === option.id"
-        @click="chooseType($event, option.id)"
-      >
-        <span
-          v-if="option.color"
-          class="swatch"
-          :style="{ backgroundColor: option.color }"
-          aria-hidden="true"
-        />
-        {{ option.label }}
-      </button>
-    </div>
-
-    <div v-if="error" class="dialog-notice">
-      <Message severity="error">{{ error }}</Message>
-      <Button label="Try again" severity="secondary" @click="loadPage(asked)" />
-    </div>
-
-    <template v-else-if="compact">
-      <div v-if="loading && !transactions.length" role="status" aria-label="Loading transactions">
-        <SkeletonRows :rows="10" />
+  <div :class="{ 'beside-panel': !overlaid && panelVisible }">
+    <div class="transactions">
+      <div class="types" role="group" aria-label="Type of transaction">
+        <button
+          v-for="option in TYPES"
+          :key="option.label"
+          type="button"
+          class="type"
+          :aria-pressed="type === option.id"
+          @click="chooseType($event, option.id)"
+        >
+          <span
+            v-if="option.color"
+            class="swatch"
+            :style="{ backgroundColor: option.color }"
+            aria-hidden="true"
+          />
+          {{ option.label }}
+        </button>
       </div>
-      <p v-else-if="!transactions.length" class="table-empty">{{ shown.empty }}</p>
-      <ul
-        v-else
-        class="compact-list"
-        :class="{ 'compact-list-changing': loading }"
-        :aria-label="listLabel"
-        :aria-busy="loading"
-      >
-        <li v-for="transaction in transactions" :key="transaction.transaction_id">
-          <button
-            type="button"
-            class="compact-row"
-            aria-haspopup="dialog"
-            @click="edit(transaction)"
-          >
-            <PayeeIcon
-              :logo-url="transaction.logo_url"
-              :category="transaction.category"
-              :category-detailed="transaction.category_detailed"
-            />
-            <span class="compact-details">
-              <span class="compact-name">
-                <span class="name">{{ transactionLabel(transaction) }}</span>
-                <span v-if="transaction.pending" class="pending">Pending</span>
-              </span>
-              <span class="compact-meta">
-                <span
-                  v-if="!type"
-                  class="swatch"
-                  :style="{ backgroundColor: bucketStyle(transaction).color }"
-                  aria-hidden="true"
-                />
-                <span class="compact-meta-text">
-                  {{ compactMeta(transaction) }}
-                </span>
-              </span>
-            </span>
-            <span class="compact-figures">
-              <span class="amount" :class="{ 'amount-inflow': transaction.amount < 0 }">
-                {{ formatTransactionAmount(transaction) }}
-              </span>
-              <span class="compact-date">{{ formatDay(transaction.date) }}</span>
-            </span>
-          </button>
-        </li>
-      </ul>
-      <!-- More load as the end of the list comes near. -->
-      <div v-if="!loading && transactions.length < total" ref="end" class="list-end">
-        <Button
-          v-if="moreFailed"
-          label="Couldn’t load more. Try again"
-          severity="secondary"
-          @click="loadMore"
-        />
-        <div v-else role="status" aria-label="Loading more transactions">
-          <SkeletonRows :rows="2" />
+
+      <div v-if="error" class="dialog-notice">
+        <Message severity="error">{{ error }}</Message>
+        <Button label="Try again" severity="secondary" @click="loadPage(asked)" />
+      </div>
+
+      <template v-else-if="compact">
+        <div v-if="loading && !transactions.length" role="status" aria-label="Loading transactions">
+          <SkeletonRows :rows="10" />
         </div>
-      </div>
-    </template>
-
-    <DataTable
-      v-else
-      :value="transactions"
-      data-key="transaction_id"
-      lazy
-      paginator
-      :rows="PAGE_SIZE"
-      :first="first"
-      :total-records="total"
-      :loading="loading"
-      :scrollable="!inline"
-      :scroll-height="inline ? undefined : 'flex'"
-      class="transactions-table"
-      :always-show-paginator="total > PAGE_SIZE"
-      :aria-label="listLabel"
-      @page="onPage"
-    >
-      <template #empty>
-        <p class="table-empty">{{ loading ? '' : shown.empty }}</p>
-      </template>
-
-      <Column header="Date" class="date-column">
-        <template #body="{ data }: { data: PlaidTransaction }">
-          {{ formatDate(data.date) }}
-        </template>
-      </Column>
-
-      <Column header="Description">
-        <template #body="{ data }: { data: PlaidTransaction }">
-          <span class="description">
-            <PayeeIcon
-              class="logo"
-              :logo-url="data.logo_url"
-              :category="data.category"
-              :category-detailed="data.category_detailed"
-            />
+        <p v-else-if="!transactions.length" class="table-empty">{{ shown.empty }}</p>
+        <ul
+          v-else
+          class="compact-list"
+          :class="{ 'compact-list-changing': loading }"
+          :aria-label="listLabel"
+          :aria-busy="loading"
+        >
+          <li v-for="transaction in transactions" :key="transaction.transaction_id">
             <button
               type="button"
-              class="name name-button"
+              class="compact-row"
               aria-haspopup="dialog"
-              @click="edit(data)"
+              @click="pick(transaction)"
             >
-              {{ transactionLabel(data) }}
+              <PayeeIcon
+                :logo-url="transaction.logo_url"
+                :category="transaction.category"
+                :category-detailed="transaction.category_detailed"
+              />
+              <span class="compact-details">
+                <span class="compact-name">
+                  <span class="name">{{ transactionLabel(transaction) }}</span>
+                  <span v-if="transaction.pending" class="pending">Pending</span>
+                </span>
+                <span class="compact-meta">
+                  <span
+                    v-if="!type"
+                    class="swatch"
+                    :style="{ backgroundColor: bucketStyle(transaction).color }"
+                    aria-hidden="true"
+                  />
+                  <span class="compact-meta-text">
+                    {{ compactMeta(transaction) }}
+                  </span>
+                </span>
+              </span>
+              <span class="compact-figures">
+                <span class="amount" :class="{ 'amount-inflow': transaction.amount < 0 }">
+                  {{ formatTransactionAmount(transaction) }}
+                </span>
+                <span class="compact-date">{{ formatDay(transaction.date) }}</span>
+              </span>
             </button>
-            <span v-if="data.pending" class="pending">Pending</span>
-          </span>
-        </template>
-      </Column>
+          </li>
+        </ul>
+        <!-- More load as the end of the list comes near. -->
+        <div v-if="!loading && transactions.length < total" ref="end" class="list-end">
+          <Button
+            v-if="moreFailed"
+            label="Couldn’t load more. Try again"
+            severity="secondary"
+            @click="loadMore"
+          />
+          <div v-else role="status" aria-label="Loading more transactions">
+            <SkeletonRows :rows="2" />
+          </div>
+        </div>
+      </template>
 
-      <Column header="Category">
-        <template #body="{ data }: { data: PlaidTransaction }">
-          <span class="secondary">{{ categoryLabel(data.category ?? 'UNCATEGORIZED') }}</span>
+      <DataTable
+        v-else
+        :value="transactions"
+        data-key="transaction_id"
+        lazy
+        paginator
+        :rows="PAGE_SIZE"
+        :first="first"
+        :total-records="total"
+        :loading="loading"
+        :row-class="(row: PlaidTransaction) => ({ 'row-picked': isPicked(row) })"
+        class="transactions-table"
+        :always-show-paginator="total > PAGE_SIZE"
+        :aria-label="listLabel"
+        @page="onPage"
+        @row-click="pick($event.data)"
+      >
+        <template #empty>
+          <p class="table-empty">{{ loading ? '' : shown.empty }}</p>
         </template>
-      </Column>
 
-      <!-- One type's list would say the same thing on every row. -->
-      <Column v-if="!type" header="Bucket">
-        <template #body="{ data }: { data: PlaidTransaction }">
-          <span class="bucket">
-            <span
-              class="swatch"
-              :style="{ backgroundColor: bucketStyle(data).color }"
-              aria-hidden="true"
-            />
-            {{ bucketStyle(data).label }}
-          </span>
-        </template>
-      </Column>
+        <Column header="Date" class="date-column">
+          <template #body="{ data }: { data: PlaidTransaction }">
+            {{ formatDate(data.date) }}
+          </template>
+        </Column>
 
-      <Column header="Amount" class="amount-column">
-        <template #body="{ data }: { data: PlaidTransaction }">
-          <span class="amount" :class="{ 'amount-inflow': data.amount < 0 }">
-            {{ formatTransactionAmount(data) }}
-          </span>
-        </template>
-      </Column>
-    </DataTable>
-    <TransactionEditor v-model:visible="editorVisible" :transaction="editing" @changed="onEdited" />
+        <Column header="Description">
+          <template #body="{ data }: { data: PlaidTransaction }">
+            <span class="description">
+              <PayeeIcon
+                class="logo"
+                :logo-url="data.logo_url"
+                :category="data.category"
+                :category-detailed="data.category_detailed"
+              />
+              <button
+                type="button"
+                class="name name-button"
+                :aria-haspopup="overlaid ? 'dialog' : undefined"
+                :aria-pressed="overlaid ? undefined : isPicked(data)"
+                @click.stop="pick(data)"
+              >
+                {{ transactionLabel(data) }}
+              </button>
+              <span v-if="data.pending" class="pending">Pending</span>
+            </span>
+          </template>
+        </Column>
+
+        <Column header="Category" class="category-column">
+          <template #body="{ data }: { data: PlaidTransaction }">
+            <span class="secondary">{{ categoryLabel(data.category ?? 'UNCATEGORIZED') }}</span>
+          </template>
+        </Column>
+
+        <!-- One type's list would say the same thing on every row. -->
+        <Column v-if="!type" header="Bucket">
+          <template #body="{ data }: { data: PlaidTransaction }">
+            <span class="bucket">
+              <span
+                class="swatch"
+                :style="{ backgroundColor: bucketStyle(data).color }"
+                aria-hidden="true"
+              />
+              {{ bucketStyle(data).label }}
+            </span>
+          </template>
+        </Column>
+
+        <Column header="Amount" class="amount-column">
+          <template #body="{ data }: { data: PlaidTransaction }">
+            <span class="amount" :class="{ 'amount-inflow': data.amount < 0 }">
+              {{ formatTransactionAmount(data) }}
+            </span>
+          </template>
+        </Column>
+      </DataTable>
+    </div>
+    <TransactionPanel
+      v-model:visible="panelVisible"
+      :transaction="picked"
+      :accounts="accounts"
+      :docked="!overlaid"
+      @changed="onPanelChanged"
+    />
   </div>
 </template>
 
 <style scoped>
 .transactions {
   display: flex;
-  flex: 1;
   flex-direction: column;
-  min-height: 0;
+  min-width: 0;
+  container-type: inline-size;
 }
 
-/* The page or dialog around these is padded, so on phones they scroll out to its edges. */
+/* The page around these is padded, so on phones they scroll out to its edges. */
 .types {
   display: flex;
   flex: none;
@@ -490,10 +512,6 @@ function compactMeta(transaction: PlaidTransaction) {
   }
 }
 
-.transactions:not(.transactions-inline) > :is(.compact-list, .list-end) {
-  flex: none;
-}
-
 .list-end {
   padding: 0.75rem 0;
 }
@@ -521,7 +539,27 @@ function compactMeta(transaction: PlaidTransaction) {
   font-size: var(--text-base);
 }
 
-/* The table's text starts and ends with the dialog's title and close button. */
+/* The whole row opens the transaction; its name is the button for it. */
+.transactions-table :deep(tbody tr:not(.p-datatable-empty-message)) {
+  cursor: pointer;
+}
+
+.transactions-table :deep(tbody tr:not(.p-datatable-empty-message):hover) {
+  background: var(--app-inset);
+}
+
+.transactions-table :deep(tbody tr.row-picked) {
+  background: var(--app-inset-hover);
+}
+
+/* With a transaction open beside it, the table drops what the panel says. */
+@container (max-width: 42rem) {
+  .transactions-table :deep(.category-column) {
+    display: none;
+  }
+}
+
+/* The table's text starts and ends with the page's. */
 .transactions-table :deep(:is(th, td):first-child) {
   padding-left: 0;
 }
@@ -530,7 +568,7 @@ function compactMeta(transaction: PlaidTransaction) {
   padding-right: 0;
 }
 
-/* The table ends the dialog, so nothing below needs separating. */
+/* The table ends the page, so nothing below needs separating. */
 .transactions-table :deep(.p-datatable-paginator-bottom) {
   border-bottom: 0;
 }
@@ -566,7 +604,7 @@ function compactMeta(transaction: PlaidTransaction) {
   white-space: nowrap;
 }
 
-/* The name opens the transaction's editor. */
+/* The name opens the transaction. */
 .name-button {
   min-width: 0;
   padding: 0;

@@ -295,6 +295,19 @@ export async function getTransactions(limit = 25, accountId?: string): Promise<P
 /** One bucket's transactions, or money coming in. */
 export type TransactionType = Exclude<Bucket, 'UNSORTED'> | 'MONEY_IN'
 
+const TRANSACTION_TYPES: TransactionType[] = [
+  'FIXED_COSTS',
+  'GUILT_FREE',
+  'SAVINGS',
+  'INVESTMENTS',
+  'MONEY_IN',
+]
+
+/** Whether a word, as from an address, is one of the types. */
+export function isTransactionType(value: unknown): value is TransactionType {
+  return TRANSACTION_TYPES.includes(value as TransactionType)
+}
+
 /**
  * One page of transactions, newest first: all of them, or only one type's. Pages start at 0 and
  * hold at most 100.
@@ -312,6 +325,17 @@ export async function getTransactionPage(
       ...(accountId ? { account_id: accountId } : {}),
       ...(type ? { type } : {}),
     },
+  })
+  return data
+}
+
+/** Everything with one payee in the tracked accounts, newest first, excluded ones too. */
+export async function getPayeeTransactions(
+  payee: PayeeRef,
+  limit: number,
+): Promise<TransactionPage> {
+  const { data } = await apiClient.get<TransactionPage>('/plaid/transactions', {
+    params: { limit, kind: payee.kind, merchant_key: payee.merchant_key },
   })
   return data
 }

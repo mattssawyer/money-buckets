@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
+import { useRouter } from 'vue-router'
 import Message from 'primevue/message'
 import type { PlaidAccount } from '../api/PlaidService'
 import type { BalanceHistory } from '../api/InvestmentsService'
@@ -11,7 +12,6 @@ import { accountLabel } from '../accounts/useSelectedAccount'
 import { kindLabel, useAccountTracking } from '../accounts/useAccountTracking'
 import { formatMoney, formatWholeDollars } from '../money'
 import { gray } from '../palette'
-import { refreshSidebar } from '../sidebar'
 import { TAB_BAR_QUERY, useMediaQuery } from '../useMediaQuery'
 
 /**
@@ -26,8 +26,6 @@ const { history, historyFailed } = defineProps<{
   history?: BalanceHistory
   historyFailed?: boolean
 }>()
-
-const TransactionsDialog = defineAsyncComponent(() => import('./TransactionsDialog.vue'))
 
 const GROUPS: Array<{ id: string; title: string; types: string[]; owed?: boolean }> = [
   { id: 'bank', title: 'Bank accounts', types: ['depository'] },
@@ -125,18 +123,10 @@ function select(account: PlaidAccount) {
 }
 
 const details = useTemplateRef<{ refresh: () => Promise<void> }>('details')
-// The dialog is loaded the first time it's opened, then kept, so it can close and hand focus back.
-const transactionsOpened = ref(false)
-const transactionsVisible = ref(false)
+const router = useRouter()
 
 function openTransactions() {
-  transactionsOpened.value = true
-  transactionsVisible.value = true
-}
-
-function onTransactionsChanged() {
-  void details.value?.refresh()
-  void refreshSidebar()
+  void router.push({ name: 'transactions', query: { account: selected.value?.account_id } })
 }
 defineExpose({ refresh: async () => details.value?.refresh() })
 </script>
@@ -240,14 +230,6 @@ defineExpose({ refresh: async () => details.value?.refresh() })
         @open-transactions="openTransactions"
       />
     </AppDialog>
-
-    <TransactionsDialog
-      v-if="transactionsOpened && selected"
-      v-model:visible="transactionsVisible"
-      :account-id="selected.account_id"
-      :account-label="accountLabel(selected)"
-      @changed="onTransactionsChanged"
-    />
   </div>
 </template>
 

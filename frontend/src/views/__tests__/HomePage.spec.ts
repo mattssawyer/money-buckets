@@ -57,6 +57,7 @@ vi.mock('../../api/PlaidService', () => ({
     vi.fn<(candidate: RecurringCandidate, confirmed: boolean) => Promise<void>>(),
   undoRecurringAnswer: vi.fn<(candidate: RecurringCandidate) => Promise<void>>(),
   removeItem: vi.fn<() => void>(),
+  getPayeeTransactions: vi.fn(async () => ({ transactions: [], total: 0 })),
   correctPayee: vi.fn<() => void>(),
   undoPayeeCorrection: vi.fn<() => void>(),
 }))
@@ -806,18 +807,17 @@ describe('homepage recent transactions', () => {
 })
 
 describe('homepage transaction editing', () => {
-  it('opens the editor from a recent transaction and reloads the cards after a change', async () => {
+  it('opens a recent transaction and reloads the cards after a change', async () => {
     vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
     const wrapper = mountHome()
     await flushPromises()
 
     await wrapper.get('.transactions-card .transaction-button').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('Applies to past and future transactions with this recipient.')
+    expect(wrapper.text()).toContain('Every Coffee Shop transaction')
 
     vi.mocked(getTransactions).mockClear()
-    await wrapper.get('[aria-label="Bucket"]').setValue('FIXED_COSTS')
-    await button(wrapper, 'Save').trigger('click')
+    await wrapper.get('.setting select').setValue('FIXED_COSTS')
     await flushPromises()
 
     expect(correctPayee).toHaveBeenCalledWith('coffee shop', 'FIXED_COSTS', null)

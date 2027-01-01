@@ -284,15 +284,26 @@ public class PlaidController {
         }
     }
 
-    /** One page of transactions, newest first: all of them, or only one {@code type}'s. */
+    /**
+     * One page of transactions, newest first: all of them, only one {@code type}'s, or only those
+     * with one payee, named by its kind and key together.
+     */
     @GetMapping("/transactions")
     public TransactionsResponse getTransactions(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(defaultValue = "25") int limit,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(name = "account_id", required = false) String accountId,
-            @RequestParam(required = false) TransactionType type
+            @RequestParam(required = false) TransactionType type,
+            @RequestParam(required = false) RecurringKind kind,
+            @RequestParam(name = "merchant_key", required = false) String merchantKey
     ) {
+        if ((kind == null) != (merchantKey == null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "kind and merchant_key go together");
+        }
+        if (type != null && kind != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ask for a type or a payee, not both");
+        }
         if (limit < 1 || limit > MAX_TRANSACTION_LIMIT) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "limit must be between 1 and " + MAX_TRANSACTION_LIMIT);
@@ -308,9 +319,14 @@ public class PlaidController {
         }
         PayeeLookup.Payees payees = payeeLookup.forUser(user.getId());
         PageRequest asked = PageRequest.of(page, limit);
-        Page<PlaidTransaction> found = type == null
-                ? transactionRepository.findRecent(user.getId(), shares.keySet(), asked)
-                : ofType(type, user.getId(), shares.keySet(), payees, asked);
+        Page<PlaidTransaction> found;
+        if (kind != null) {
+            found = withPayee(new RecurringMerchant(kind, merchantKey), user.getId(), shares.keySet(), asked);
+        } else if (type != null) {
+            found = ofType(type, user.getId(), shares.keySet(), payees, asked);
+        } else {
+            found = transactionRepository.findRecent(user.getId(), shares.keySet(), asked);
+        }
 
         return new TransactionsResponse(
                 found.stream()
@@ -329,12 +345,26 @@ public class PlaidController {
         List<PlaidTransaction> stored = type.bucket() == null
                 ? transactionRepository.findMoneyIn(userId, accountIds)
                 : transactionRepository.findInBucket(userId, accountIds, type.bucket());
-        List<PlaidTransaction> counted = stored.stream()
+        return pageOf(stored.stream()
                 .filter(transaction -> !payees.exclusions().excluded(transaction))
-                .toList();
-        int from = (int) Math.min(asked.getOffset(), counted.size());
-        int to = Math.min(from + asked.getPageSize(), counted.size());
-        return new PageImpl<>(counted.subList(from, to), asked, counted.size());
+                .toList(), asked);
+    }
+
+    /** A page of everything with one payee, excluded or not. Payee keys are worked out, not stored. */
+    private Page<PlaidTransaction> withPayee(
+            RecurringMerchant payee, UUID userId, Set<String> accountIds, PageRequest asked) {
+        return pageOf(transactionRepository.findAllByUserId(userId).stream()
+                .filter(transaction -> accountIds.contains(transaction.getAccountId()))
+                .filter(transaction -> payee.equals(RecurringMerchant.of(transaction)))
+                .sorted(Comparator.comparing(PlaidTransaction::getTransactionDate).reversed()
+                        .thenComparing(PlaidTransaction::getTransactionId))
+                .toList(), asked);
+    }
+
+    private static Page<PlaidTransaction> pageOf(List<PlaidTransaction> all, PageRequest asked) {
+        int from = (int) Math.min(asked.getOffset(), all.size());
+        int to = Math.min(from + asked.getPageSize(), all.size());
+        return new PageImpl<>(all.subList(from, to), asked, all.size());
     }
 
     /** Asks Plaid again for recurring streams; fetch them afterwards to see what changed. */

@@ -1,86 +1,56 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Ellipsis } from '@lucide/vue'
+import { ChevronDown } from '@lucide/vue'
 import Button from 'primevue/button'
-import Menu from 'primevue/menu'
-import type { MenuItem } from 'primevue/menuitem'
 import Message from 'primevue/message'
-import Skeleton from 'primevue/skeleton'
 import PayeeIcon from './PayeeIcon.vue'
-import RecurringEditor from './RecurringEditor.vue'
+import SkeletonRows from './SkeletonRows.vue'
+import TransactionPanel from './TransactionPanel.vue'
 import {
   answerRecurringCandidate,
   getRecurringCandidates,
   getRecurringTransactions,
   undoRecurringAnswer,
+  type PlaidAccount,
   type RecurringStatus,
   type RecurringStream,
 } from '../api/PlaidService'
-import { frequencyLabel, recurringLabel, formatStreamAmount } from '../api/plaidLabels'
-import { PHONE_QUERY, useMediaQuery } from '../useMediaQuery'
+import { frequencyLabel, formatStreamAmount, recurringLabel, yourAmount } from '../api/plaidLabels'
+import { formatDay } from '../investments/history'
+import { formatWholeDollars } from '../money'
+import { recurringGroups, type RecurringGroup } from '../spending/recurringGroups'
+import { NARROW_QUERY, useMediaQuery } from '../useMediaQuery'
 
 /** The most streams the server sends. */
 const STREAM_LIMIT = 50
+/** Guesses shown before the rest wait behind a button. */
+const GUESSES_SHOWN = 3
 
-/** What's recurring, what's waiting on an answer, and what the user ruled out, each on its own. */
-type Tab = 'recurring' | 'possible' | 'dismissed'
-
-const TABS: { id: Tab; label: string; shortLabel?: string; empty: string }[] = [
-  {
-    id: 'recurring',
-    label: 'Recurring',
-    empty:
-      'No recurring transactions found yet. Plaid can take up to a day to find them after you link a bank.',
-  },
-  {
-    id: 'possible',
-    label: 'Possibly recurring',
-    shortLabel: 'Possible',
-    empty: 'Nothing is waiting on your answer.',
-  },
-  { id: 'dismissed', label: 'Not recurring', empty: 'You haven’t ruled anything out.' },
-]
-
-const TAB_OF: Record<RecurringStatus, Tab> = {
-  DETECTED: 'recurring',
-  CONFIRMED: 'recurring',
-  SUGGESTED: 'possible',
-  DISMISSED: 'dismissed',
-}
-
-/** What repeats, what might, and what the user ruled out, with their answers. */
+/**
+ * What repeats, by what it's for. Guesses waiting on an answer come first, and what the user ruled
+ * out is folded away last. Picking one shows it beside the list, or over it on narrower screens.
+ */
 const props = defineProps<{
   accountId?: string
-  /** The list it opens on; the recurring one unless asked for another. */
-  startOn?: Tab
-  /** Part of a page that scrolls, rather than scrolling by itself in a dialog. */
-  inline?: boolean
+  accounts?: readonly PlaidAccount[]
+  /** In a dialog, which has no room beside the list and scrolls by itself. */
+  inDialog?: boolean
   /**
-   * A payee was answered, so other views of it should load again. A prop rather than an event,
+   * An answer was saved, so other views of it should load again. A prop rather than an event,
    * since an answer can finish saving after the list is gone, when events no longer go out.
    */
   onChanged?: () => void
 }>()
 
 const rows = ref<RecurringStream[]>([])
-const tab = ref<Tab>(props.startOn ?? 'recurring')
 const loading = ref(false)
 const error = ref('')
-const editing = ref<RecurringStream>()
-const editorVisible = ref(false)
-// On phones, an answered row's undo or rule-out sits behind a menu instead of on a line of its own.
-const compact = useMediaQuery(PHONE_QUERY)
-const rowMenu = ref<InstanceType<typeof Menu>>()
-const rowMenuItems = ref<MenuItem[]>([])
-
-function openRowMenu(event: Event, row: RecurringStream) {
-  rowMenuItems.value = [
-    row.status === 'DISMISSED'
-      ? { label: 'Undo not recurring', command: () => answer(row, null) }
-      : { label: 'Not recurring', command: () => answer(row, false) },
-  ]
-  rowMenu.value?.toggle(event)
-}
+const picked = ref<RecurringStream>()
+const panelVisible = ref(false)
+const narrow = useMediaQuery(NARROW_QUERY)
+const overlaid = computed(() => props.inDialog || narrow.value)
+const showsAllGuesses = ref(false)
+const showsDismissed = ref(false)
 // The rows whose answers are being saved.
 const answering = ref(new Set<string>())
 const answerError = ref('')
@@ -93,23 +63,44 @@ onBeforeUnmount(() => (disposed = true))
 // answer is given while a load is on its way.
 let latestRequest = 0
 
-const rowsByTab = computed(() => {
-  const byTab: Record<Tab, RecurringStream[]> = { recurring: [], possible: [], dismissed: [] }
-  for (const row of rows.value) byTab[TAB_OF[row.status]].push(row)
-  for (const list of Object.values(byTab)) {
-    list.sort((a, b) => recurringLabel(a).localeCompare(recurringLabel(b)))
-  }
-  return byTab
+const byName = (a: RecurringStream, b: RecurringStream) =>
+  recurringLabel(a).localeCompare(recurringLabel(b))
+const guesses = computed(() => rows.value.filter((row) => row.status === 'SUGGESTED').sort(byName))
+const shownGuesses = computed(() =>
+  showsAllGuesses.value ? guesses.value : guesses.value.slice(0, GUESSES_SHOWN),
+)
+const dismissed = computed(() =>
+  rows.value.filter((row) => row.status === 'DISMISSED').sort(byName),
+)
+const groups = computed(() =>
+  recurringGroups(
+    rows.value.filter((row) => row.status === 'DETECTED' || row.status === 'CONFIRMED'),
+  ),
+)
+/** What goes out in a month, set aside or spent. Pay is a different matter, so it's left out. */
+const goesOut = computed(() => {
+  const out = groups.value.filter((group) => group.id !== 'pay' && group.monthly != null)
+  return out.length ? out.reduce((sum, group) => sum + group.monthly!, 0) : null
 })
-const shown = computed(() => rowsByTab.value[tab.value])
+/** With room for two columns, the bills get one of their own. */
+const columns = computed(() => {
+  const bills = groups.value.filter((group) => group.id === 'bills')
+  const rest = groups.value.filter((group) => group.id !== 'bills')
+  return [bills, rest].filter((column) => column.length)
+})
 
-function edit(stream: RecurringStream) {
-  editing.value = stream
-  editorVisible.value = true
+function pick(stream: RecurringStream) {
+  picked.value = stream
+  panelVisible.value = true
 }
 
-/** The editor can change a frequency, which only the server can work the next date out from. */
-function onEdited() {
+/** Whether a row is the one beside the list. */
+function isPicked(stream: RecurringStream) {
+  return !overlaid.value && panelVisible.value && stream.stream_id === picked.value?.stream_id
+}
+
+/** The panel can change a frequency, which only the server can work the next date out from. */
+function onPanelChanged() {
   props.onChanged?.()
   void load(true)
 }
@@ -173,14 +164,7 @@ watch(
   () => load(),
   { immediate: true },
 )
-watch(
-  () => props.startOn,
-  (startOn) => (tab.value = startOn ?? 'recurring'),
-)
-defineExpose({
-  refresh: () => load(!error.value && rows.value.length > 0),
-  show: (next: Tab) => (tab.value = next),
-})
+defineExpose({ refresh: () => load(!error.value && rows.value.length > 0) })
 
 /**
  * Plaid's streams and Jev's candidates together, answered or not. A quiet load swaps the rows
@@ -198,6 +182,9 @@ async function load(quiet = false) {
     ])
     if (request !== latestRequest) return
     rows.value = [...streams, ...candidates]
+    // What's beside the list follows along, and stays as it was if it's no longer listed.
+    const again = rows.value.find((row) => row.stream_id === picked.value?.stream_id)
+    if (again) picked.value = again
   } catch {
     // A quiet load that fails leaves what's on screen; it was only catching up.
     if (request === latestRequest && !quiet) {
@@ -208,250 +195,295 @@ async function load(quiet = false) {
   }
 }
 
-// Plaid dates are calendar days, so parse them locally instead of as UTC instants.
-function formatDate(date: string) {
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(
-    new Date(`${date}T00:00:00`),
-  )
+/** "$30 a month · $360 a year"; only a subscription's year adds up to something surprising. */
+function totalText(group: RecurringGroup) {
+  if (group.monthly == null) return ''
+  const monthly = `${formatWholeDollars(group.monthly)} a month`
+  return group.id === 'subscriptions'
+    ? `${monthly} · ${formatWholeDollars(group.monthly * 12)} a year`
+    : monthly
 }
 
-/** "Monthly · Next Oct 29 · Confirmed by you"; a ruled-out payee only says when it was last paid. */
+/** When it's next due, or when it was last paid if that can't be told. */
+function when(stream: RecurringStream) {
+  if (stream.next_date) return `Next ${formatDay(stream.next_date)}`
+  return stream.last_date ? `Last ${formatDay(stream.last_date)}` : ''
+}
+
+function yours(stream: RecurringStream) {
+  return formatStreamAmount({ ...stream, amount: yourAmount(stream) })
+}
+
+/** What it's on in the plan, unless its group already says so, and the user's part of it. */
 function meta(stream: RecurringStream) {
-  const last = stream.last_date ? `Last ${formatDate(stream.last_date)}` : ''
-  if (stream.status === 'DISMISSED') return last
   return [
-    frequencyLabel(stream.frequency) + (stream.status === 'SUGGESTED' ? '?' : ''),
-    stream.next_date ? `Next ${formatDate(stream.next_date)}` : last,
-    stream.status === 'CONFIRMED' ? 'Confirmed by you' : '',
+    stream.plan_line === 'Subscriptions' ? '' : stream.plan_line,
+    stream.share_percent < 100 ? `Your ${stream.share_percent}%` : '',
   ]
     .filter(Boolean)
     .join(' · ')
 }
+
+function question(stream: RecurringStream) {
+  const name = recurringLabel(stream)
+  return stream.kind === 'PAYCHECK' ? `Is ${name} your pay?` : `Does ${name} repeat?`
+}
+
+/** "$89.00 · Looks monthly" */
+function guess(stream: RecurringStream) {
+  const often = stream.frequency === 'UNKNOWN' ? '' : frequencyLabel(stream.frequency).toLowerCase()
+  return [yours(stream), often ? `Looks ${often}` : ''].filter(Boolean).join(' · ')
+}
 </script>
 
 <template>
-  <div class="recurring" :class="{ 'recurring-inline': inline }">
-    <div v-if="error" class="dialog-notice">
-      <Message severity="error">{{ error }}</Message>
-      <Button label="Try again" severity="secondary" @click="load()" />
-    </div>
-
-    <template v-else>
-      <div class="tabs" role="tablist" aria-label="Recurring transactions">
-        <button
-          v-for="option in TABS"
-          :id="`recurring-tab-${option.id}`"
-          :key="option.id"
-          type="button"
-          role="tab"
-          class="tab"
-          :class="{ 'tab-selected': tab === option.id }"
-          :aria-selected="tab === option.id"
-          aria-controls="recurring-panel"
-          @click="tab = option.id"
-        >
-          {{ compact && option.shortLabel ? option.shortLabel : option.label }}
-          <span v-if="!loading" class="tab-count">{{ rowsByTab[option.id].length }}</span>
-        </button>
+  <div :class="{ 'beside-panel': !overlaid && panelVisible }">
+    <div class="recurring" :class="{ 'recurring-in-dialog': inDialog }">
+      <div v-if="error" class="notice">
+        <Message severity="error">{{ error }}</Message>
+        <Button label="Try again" severity="secondary" @click="load()" />
       </div>
 
-      <Message v-if="answerError" severity="error" class="answer-error">{{ answerError }}</Message>
+      <div v-else-if="loading" role="status" aria-label="Loading recurring">
+        <SkeletonRows :rows="6" />
+      </div>
 
-      <div
-        id="recurring-panel"
-        class="panel-body"
-        role="tabpanel"
-        :aria-labelledby="`recurring-tab-${tab}`"
-        :aria-busy="loading"
-      >
-        <div v-if="loading" class="rows-loading" role="status" aria-label="Loading recurring">
-          <Skeleton v-for="row in 6" :key="row" height="2.75rem" />
-        </div>
+      <template v-else>
+        <Message v-if="answerError" severity="error">{{ answerError }}</Message>
 
-        <p v-else-if="!shown.length" class="rows-empty">
-          {{ TABS.find((option) => option.id === tab)?.empty }}
+        <p v-if="goesOut != null" class="goes-out">
+          <span class="goes-out-amount">{{ formatWholeDollars(goesOut) }}</span>
+          <span class="goes-out-label">goes out a month</span>
         </p>
 
-        <ul v-else class="rows">
-          <li
-            v-for="row in shown"
-            :key="row.stream_id"
-            class="row"
-            :class="{ 'row-suggested': row.status === 'SUGGESTED' }"
-          >
-            <PayeeIcon
-              class="logo"
-              :category="row.category"
-              :category-detailed="row.category_detailed"
-            />
-            <span class="details">
-              <button type="button" class="name" aria-haspopup="dialog" @click="edit(row)">
-                {{ recurringLabel(row) }}
-              </button>
-              <span v-if="meta(row)" class="meta">{{ meta(row) }}</span>
-            </span>
-            <span class="amount" :class="{ 'amount-inflow': row.amount < 0 }">
-              {{ formatStreamAmount(row) }}
-            </span>
-            <!-- Plaid named nobody, so there's no payee to keep an answer for. -->
-            <span v-if="!row.kind || !row.merchant_key" class="answers" />
-            <Button
-              v-else-if="compact && row.status !== 'SUGGESTED'"
-              severity="secondary"
-              text
-              size="small"
-              class="row-more"
-              aria-haspopup="true"
-              aria-controls="recurring-row-menu"
-              :aria-label="`More for ${recurringLabel(row)}`"
-              @click="openRowMenu($event, row)"
-            >
-              <template #icon>
-                <Ellipsis :size="16" :stroke-width="1.75" aria-hidden="true" />
-              </template>
-            </Button>
-            <span v-else class="answers">
-              <template v-if="row.status === 'SUGGESTED'">
+        <section v-if="guesses.length" class="panel guesses" aria-label="Possibly recurring">
+          <ul class="rows">
+            <li v-for="row in shownGuesses" :key="row.stream_id" class="guess">
+              <PayeeIcon :category="row.category" :category-detailed="row.category_detailed" />
+              <span class="text">
+                <button
+                  type="button"
+                  class="question"
+                  :aria-haspopup="overlaid ? 'dialog' : undefined"
+                  @click="pick(row)"
+                >
+                  {{ question(row) }}
+                </button>
+                <span class="meta">{{ guess(row) }}</span>
+              </span>
+              <span class="answers">
                 <Button
                   label="Yes"
                   size="small"
-                  severity="secondary"
-                  :aria-label="`Yes, ${recurringLabel(row)} repeats`"
+                  :aria-label="
+                    row.kind === 'PAYCHECK'
+                      ? `Yes, ${recurringLabel(row)} is my pay`
+                      : `Yes, ${recurringLabel(row)} repeats`
+                  "
                   @click="answer(row, true)"
                 />
                 <Button
                   label="No"
                   size="small"
                   severity="secondary"
-                  text
-                  :aria-label="`No, ${recurringLabel(row)} doesn’t repeat`"
+                  :aria-label="
+                    row.kind === 'PAYCHECK'
+                      ? `No, ${recurringLabel(row)} isn’t my pay`
+                      : `No, ${recurringLabel(row)} doesn’t repeat`
+                  "
                   @click="answer(row, false)"
                 />
-              </template>
+              </span>
+            </li>
+          </ul>
+          <Button
+            v-if="guesses.length > GUESSES_SHOWN"
+            :label="showsAllGuesses ? 'Show fewer' : `Show all ${guesses.length}`"
+            class="more"
+            size="small"
+            severity="secondary"
+            text
+            :aria-expanded="showsAllGuesses"
+            @click="showsAllGuesses = !showsAllGuesses"
+          />
+        </section>
+
+        <p v-if="!groups.length" class="empty">
+          No recurring transactions found yet. Plaid can take up to a day to find them after you
+          link a bank.
+        </p>
+        <div v-else class="columns" :class="{ 'columns-two': columns.length > 1 }">
+          <div v-for="(column, index) in columns" :key="index" class="column">
+            <section
+              v-for="group in column"
+              :key="group.id"
+              :aria-labelledby="`recurring-${group.id}`"
+            >
+              <header class="group-heading">
+                <h2 :id="`recurring-${group.id}`" class="card-title">{{ group.title }}</h2>
+                <span class="group-total">{{ totalText(group) }}</span>
+              </header>
+              <ul class="rows">
+                <li v-for="row in group.streams" :key="row.stream_id">
+                  <button
+                    type="button"
+                    class="row"
+                    :class="{ 'row-picked': isPicked(row) }"
+                    :aria-haspopup="overlaid ? 'dialog' : undefined"
+                    :aria-pressed="overlaid ? undefined : isPicked(row)"
+                    @click="pick(row)"
+                  >
+                    <PayeeIcon
+                      :category="row.category"
+                      :category-detailed="row.category_detailed"
+                    />
+                    <span class="text">
+                      <span class="name">{{ recurringLabel(row) }}</span>
+                      <span class="meta">
+                        <span v-if="meta(row)" class="meta-part">{{ meta(row) }}</span>
+                        <span v-if="when(row)" class="meta-part when-under">{{ when(row) }}</span>
+                      </span>
+                    </span>
+                    <span class="when-beside" aria-hidden="true">{{ when(row) }}</span>
+                    <span class="figures">
+                      <span class="amount" :class="{ 'amount-in': row.amount < 0 }">
+                        {{ yours(row) }}
+                      </span>
+                      <span class="meta">{{ frequencyLabel(row.frequency) }}</span>
+                    </span>
+                  </button>
+                </li>
+              </ul>
+            </section>
+          </div>
+        </div>
+
+        <section v-if="dismissed.length">
+          <button
+            type="button"
+            class="dismissed-toggle"
+            :aria-expanded="showsDismissed"
+            aria-controls="recurring-dismissed"
+            @click="showsDismissed = !showsDismissed"
+          >
+            Not recurring ({{ dismissed.length }})
+            <ChevronDown :size="14" aria-hidden="true" />
+          </button>
+          <ul v-if="showsDismissed" id="recurring-dismissed" class="rows">
+            <li v-for="row in dismissed" :key="row.stream_id" class="guess">
+              <PayeeIcon :category="row.category" :category-detailed="row.category_detailed" />
+              <span class="text">
+                <span class="name">{{ recurringLabel(row) }}</span>
+                <span class="meta">
+                  {{
+                    [yours(row), row.last_date && `Last ${formatDay(row.last_date)}`]
+                      .filter(Boolean)
+                      .join(' · ')
+                  }}
+                </span>
+              </span>
               <Button
-                v-else-if="row.status === 'DISMISSED'"
                 label="Undo"
                 size="small"
                 severity="secondary"
-                outlined
                 :aria-label="`Undo dismissing ${recurringLabel(row)}`"
                 @click="answer(row, null)"
               />
-              <Button
-                v-else
-                label="Not recurring"
-                size="small"
-                severity="secondary"
-                outlined
-                :aria-label="`Not recurring: ${recurringLabel(row)}`"
-                @click="answer(row, false)"
-              />
-            </span>
-          </li>
-        </ul>
-        <Menu id="recurring-row-menu" ref="rowMenu" :model="rowMenuItems" popup />
-      </div>
-    </template>
-    <RecurringEditor v-model:visible="editorVisible" :stream="editing" @changed="onEdited" />
+            </li>
+          </ul>
+        </section>
+      </template>
+    </div>
+    <TransactionPanel
+      v-model:visible="panelVisible"
+      :stream="picked"
+      :accounts="accounts"
+      :docked="!overlaid"
+      @changed="onPanelChanged"
+    />
   </div>
 </template>
 
 <style scoped>
 .recurring {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.dialog-notice {
   display: grid;
-  justify-items: start;
-  gap: 0.75rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  max-width: 84rem;
+  container-type: inline-size;
 }
 
-/* A segmented control: the three lists side by side, one showing at a time. */
-.tabs {
-  display: flex;
-  flex: none;
-  gap: 0.125rem;
-  padding: 0.1875rem;
-  background: var(--app-inset);
-  border-radius: var(--app-radius-control);
-}
-
-.tab {
-  display: inline-flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  min-width: 0;
-  padding: 0.375rem 0.5rem;
-  color: var(--app-text-secondary);
-  background: transparent;
-  border: 0;
-  /* Inside the control by its padding, so its corners are that much tighter. */
-  border-radius: calc(var(--app-radius-control) - 0.1875rem);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.tab:hover {
-  color: var(--app-text);
-}
-
-.tab-selected {
-  color: var(--app-text);
-  background: var(--app-surface);
-  box-shadow: var(--app-shadow-xs);
-}
-
-.tab-count {
-  color: var(--app-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.answer-error {
-  flex: none;
-  margin-top: 0.75rem;
-}
-
-.panel-body {
-  flex: 1;
-  min-height: 0;
-  margin-top: 0.5rem;
-  /* The scrollbar sits in the dialog's padding, with room for it up front so amounts don't shift. */
+/* The scrollbar sits in the dialog's padding, with room for it up front so amounts don't shift. */
+.recurring-in-dialog {
+  align-content: start;
+  height: 100%;
   margin-right: -1rem;
   padding-right: 1rem;
-  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
 }
 
-/* On a page, the page scrolls instead. */
-.recurring-inline .panel-body {
-  margin-right: 0;
-  padding-right: 0;
-  overflow: visible;
+.recurring :deep(.p-message) {
+  margin: 0;
 }
 
-.rows-loading {
+.notice {
   display: grid;
-  gap: 0.625rem;
-  margin-top: 0.5rem;
+  justify-items: start;
+  gap: 0.75rem;
 }
 
-.rows-empty {
-  margin: 1.5rem 0 0;
+.goes-out {
+  display: grid;
+  margin: 0;
+}
+
+.goes-out-amount {
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.goes-out-label {
   color: var(--app-text-secondary);
-  line-height: 1.65;
-  text-align: center;
+  font-size: var(--text-sm);
+}
+
+.guesses {
+  padding: 0.375rem 1.125rem;
+}
+
+.columns,
+.column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2rem;
+  align-content: start;
+}
+
+@container (min-width: 50rem) {
+  .columns-two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2.5rem;
+  }
+}
+
+.group-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--app-divider);
+}
+
+.group-total {
+  color: var(--app-text-secondary);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .rows {
@@ -460,8 +492,107 @@ function meta(stream: RecurringStream) {
   list-style: none;
 }
 
+.group-heading + .rows {
+  margin-top: 0.375rem;
+}
+
+/* The highlight reaches past the text. */
 .row {
-  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: calc(100% + 1rem);
+  min-height: 3.5rem;
+  margin: 0 -0.5rem;
+  padding: 0.5rem;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: var(--app-radius-control);
+}
+
+.row:hover,
+.row:active {
+  background: var(--app-inset);
+}
+
+.row-picked,
+.row-picked:hover {
+  background: var(--app-inset-hover);
+}
+
+.row:focus-visible {
+  outline-offset: -2px;
+}
+
+.text {
+  display: grid;
+  flex: 1;
+  gap: 0.125rem;
+  justify-items: start;
+  min-width: 0;
+}
+
+.name {
+  max-width: 100%;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta,
+.when-beside {
+  color: var(--app-text-secondary);
+  font-size: var(--text-xs);
+}
+
+.meta-part + .meta-part::before {
+  content: ' · ';
+}
+
+/* When it's due has a column of its own where there's room, and joins the second line elsewhere. */
+.when-beside {
+  display: none;
+  flex: none;
+  width: 5rem;
+}
+
+@container (min-width: 36rem) {
+  .when-beside {
+    display: block;
+  }
+
+  .when-under {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+.figures {
+  display: grid;
+  flex: none;
+  gap: 0.125rem;
+  min-width: 6rem;
+  text-align: right;
+}
+
+.amount {
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+
+.amount-in {
+  color: var(--app-success);
+}
+
+.guess {
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -469,140 +600,106 @@ function meta(stream: RecurringStream) {
   padding: 0.5rem 0;
 }
 
-.row:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 2.75rem;
-  height: 1px;
-  background: var(--app-divider);
+.guess + .guess {
+  border-top: 1px solid var(--app-divider);
 }
 
-.details {
-  display: grid;
-  flex: 1;
-  gap: 0.0625rem;
-  justify-items: start;
-  min-width: 0;
-}
-
-/* The name opens the payee's editor. */
-.name {
-  max-width: 100%;
+/* The question opens the payee, for someone who needs to see its payments to answer. */
+.question {
   padding: 0;
-  overflow: hidden;
-  color: var(--app-text);
-  background: none;
-  border: 0;
+  color: inherit;
   font: inherit;
-  font-size: var(--text-base);
   font-weight: 500;
   text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   cursor: pointer;
+  background: none;
+  border: 0;
 }
 
-.name:hover {
+.question:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
-.name:focus-visible {
-  outline: 2px solid var(--app-text);
-  outline-offset: 2px;
-  border-radius: var(--app-radius-chip);
-}
-
-.meta {
-  color: var(--app-text-secondary);
-  font-size: var(--text-xs);
-}
-
-.amount {
-  flex: none;
-  font-size: var(--text-base);
-  font-weight: 550;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.amount-inflow {
-  color: var(--app-success);
-}
-
-/*
- * Every list's answers take the same width, so amounts line up down the list. They're outlined
- * buttons rather than bare text, which read as a status column.
- */
 .answers {
   display: flex;
   flex: none;
-  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.more {
+  margin: 0 0 0.375rem -0.625rem;
+}
+
+.empty {
+  margin: 0.5rem 0;
+  color: var(--app-text-secondary);
+  line-height: 1.65;
+}
+
+.dismissed-toggle {
+  display: inline-flex;
+  align-items: center;
   gap: 0.25rem;
-  min-width: 7.5rem;
-  margin-left: 0.5rem;
+  min-height: var(--app-control-height-sm);
+  padding: 0;
+  color: var(--app-text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+.dismissed-toggle:hover {
+  color: var(--app-text);
+}
+
+.dismissed-toggle svg {
+  transition: transform 120ms ease;
+}
+
+.dismissed-toggle[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
 }
 
 @media (max-width: 900px), (pointer: coarse) {
-  /* The segmented tabs are as tall as a finger-sized target, with their inset padding. */
-  .tab {
-    min-height: calc(var(--app-touch-target) - 0.375rem);
+  .dismissed-toggle {
+    min-height: var(--app-touch-target);
   }
 
-  /*
-   * The name's target covers the name and the meta line under it, out to the row's edges. It's
-   * placed against .details, so the name's own clipping of long text doesn't cut it off.
-   */
-  .details {
+  /* The question's target takes in the line under it. */
+  .guess .text {
     position: relative;
   }
 
-  .name::after {
+  .question::after {
     position: absolute;
-    inset: -0.5rem 0;
+    inset: -0.25rem 0;
     content: '';
   }
 }
 
 @media (max-width: 640px) {
-  .tab {
-    gap: 0.25rem;
-    padding: 0.5rem 0.25rem;
-  }
-
-  .row {
-    gap: 0.75rem;
+  /* A guess's Yes and No go under it, where there's room for them. */
+  .guess:has(.answers) {
+    flex-wrap: wrap;
   }
 
   .answers {
-    min-width: 0;
-    margin-left: 0;
-  }
-
-  .answers:empty {
-    display: none;
-  }
-
-  /* A guess's Yes and No go under its name, where there's room for them. */
-  .row-suggested {
-    flex-wrap: wrap;
-    row-gap: 0.5rem;
-  }
-
-  .row-suggested .answers {
     flex-basis: 100%;
-    justify-content: flex-start;
-    padding-left: 2.75rem;
   }
 
-  .row-more {
-    flex: none;
-    width: 2rem;
-    height: 2rem;
-    padding: 0;
-    color: var(--app-text-secondary);
+  .answers .p-button {
+    flex: 1;
+    min-height: var(--app-touch-target);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dismissed-toggle svg {
+    transition: none;
   }
 }
 </style>

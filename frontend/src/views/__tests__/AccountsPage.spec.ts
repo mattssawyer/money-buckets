@@ -88,7 +88,10 @@ function routerAt(path = '/accounts') {
   history.replace(path)
   return createRouter({
     history,
-    routes: [{ path: '/accounts', name: 'accounts', component: AccountsPage }],
+    routes: [
+      { path: '/accounts', name: 'accounts', component: AccountsPage },
+      { path: '/transactions', name: 'transactions', component: { template: '<p />' } },
+    ],
   })
 }
 
@@ -231,7 +234,8 @@ describe('accounts page', () => {
         iso_currency_code: 'USD',
       } as PlaidTransaction,
     ])
-    const wrapper = mountPage()
+    const router = routerAt()
+    const wrapper = mountPage(router)
     await flushPromises()
 
     const panel = wrapper.get('.details-panel')
@@ -245,6 +249,10 @@ describe('accounts page', () => {
     expect((await details(wrapper, 'Joint')).attributes('aria-label')).toBe('Joint ••9876')
     expect(getTransactions).toHaveBeenLastCalledWith(3, 'Joint')
     expect(wrapper.text()).toContain('Its history starts the next time your accounts sync.')
+
+    await wrapper.get('[aria-label^="View all transactions"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/transactions?account=Joint')
   })
 
   it('shows the account its address asks for, and keeps the address on the one picked', async () => {

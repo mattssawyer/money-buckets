@@ -440,7 +440,6 @@ describe('spending plan setup', () => {
     await note.get('button').trigger('click')
     const dialog = wrapper.getComponent(RecurringDialog)
     expect(dialog.props('visible')).toBe(true)
-    expect(dialog.props('startOn')).toBe('possible')
   })
 
   it('opens the recurring payments from the plan', async () => {
@@ -451,7 +450,6 @@ describe('spending plan setup', () => {
 
     const dialog = wrapper.getComponent(RecurringDialog)
     expect(dialog.props('visible')).toBe(true)
-    expect(dialog.props('startOn')).toBe('recurring')
     expect(dialog.props('accountId')).toBeUndefined()
   })
 

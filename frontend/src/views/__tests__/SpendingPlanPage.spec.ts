@@ -21,18 +21,6 @@ vi.mock('../../api/PlaidService', async (original) => ({
   getTransactions: vi.fn<() => void>(),
 }))
 
-vi.mock('../../components/TransactionsDialog.vue', () => ({
-  // Vue reads these off a component it loads later.
-  __esModule: true,
-  __isTeleport: false,
-  __isKeepAlive: false,
-  default: {
-    name: 'TransactionsDialog',
-    props: ['visible', 'type'],
-    template: '<div class="transactions-stub" />',
-  },
-}))
-
 // The dialog's editor is covered by its own tests; here it only needs to report a save.
 vi.mock('../../components/SpendingPlanSetup.vue', () => ({
   default: {
@@ -97,7 +85,10 @@ function routerAt(path = '/spending-plan') {
   history.replace(path)
   return createRouter({
     history,
-    routes: [{ path: '/spending-plan', name: 'spending-plan', component: SpendingPlanPage }],
+    routes: [
+      { path: '/spending-plan', name: 'spending-plan', component: SpendingPlanPage },
+      { path: '/transactions', name: 'transactions', component: { template: '<p />' } },
+    ],
   })
 }
 
@@ -278,14 +269,14 @@ describe('spending plan page', () => {
 
   it('lists one bucket’s transactions', async () => {
     vi.mocked(getSpendingPlan).mockResolvedValue(savedResponse)
-    const wrapper = mountPage()
+    const router = routerAt('/spending-plan')
+    const wrapper = mountPage(router)
     await flushPromises()
 
     await wrapper.get('[aria-label="See transactions: Fixed costs"]').trigger('click')
     await flushPromises()
 
-    const dialog = wrapper.getComponent({ name: 'TransactionsDialog' })
-    expect(dialog.props()).toMatchObject({ visible: true, type: 'FIXED_COSTS' })
+    expect(router.currentRoute.value.fullPath).toBe('/transactions?type=FIXED_COSTS')
   })
 
   it('goes to the bucket its address asks for once the plan has loaded, every time', async () => {

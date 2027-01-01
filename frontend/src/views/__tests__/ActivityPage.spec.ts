@@ -79,7 +79,6 @@ describe('activity page', () => {
     expect(title()).toBe('Recurring')
     expect(shows('TransactionsList')).toBe(false)
     expect(shows('RecurringList')).toBe(true)
-    expect(wrapper.getComponent({ name: 'RecurringList' }).props('startOn')).toBe('possible')
   })
 
   it('has both lists as tabs on narrow screens, and remembers the last one', async () => {
@@ -108,6 +107,24 @@ describe('activity page', () => {
     await router.push('/transactions?show=all')
     await flushPromises()
     expect(list.props('type')).toBeUndefined()
+  })
+
+  it('is narrowed by a link to a bucket or an account, only until the page is opened again', async () => {
+    localStorage.setItem('abacus.selectedAccountId', 'Card')
+    const { wrapper, router } = await mountAt('/transactions?type=SAVINGS')
+    const list = wrapper.getComponent({ name: 'TransactionsList' })
+    // The plan counts every account, so its link lists them all.
+    expect(list.props()).toMatchObject({ type: 'SAVINGS', accountId: undefined })
+
+    await router.push('/transactions?account=Checking')
+    await flushPromises()
+    expect(list.props()).toMatchObject({ type: undefined, accountId: 'Checking' })
+    expect((wrapper.get('select').element as HTMLSelectElement).value).toBe('Checking')
+    expect(localStorage.getItem('abacus.selectedAccountId')).toBe('Card')
+
+    await router.push('/transactions')
+    await flushPromises()
+    expect(list.props()).toMatchObject({ type: undefined, accountId: 'Card' })
   })
 
   it('lists one account, and remembers it for the other pages', async () => {

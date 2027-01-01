@@ -24,7 +24,7 @@ import SpendingRing from '../components/SpendingRing.vue'
 import SpendingPlanDialog from '../components/SpendingPlanDialog.vue'
 import SameInstitutionNotices from '../components/SameInstitutionNotices.vue'
 import SkeletonRows from '../components/SkeletonRows.vue'
-import TransactionEditor from '../components/TransactionEditor.vue'
+import TransactionPanel from '../components/TransactionPanel.vue'
 import ReconnectNotice from '../components/ReconnectNotice.vue'
 import PayeeIcon from '../components/PayeeIcon.vue'
 import { closePlaidLink, openMultiItemLink } from '../plaid/plaidLink'
@@ -1575,9 +1575,10 @@ async function openPlaidLink() {
         </div>
       </main>
     </div>
-    <TransactionEditor
+    <TransactionPanel
       v-model:visible="editorVisible"
       :transaction="editing"
+      :accounts="accounts"
       @changed="loadCards()"
     />
 

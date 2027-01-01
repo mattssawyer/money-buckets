@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
-import TransactionsDialog from '../TransactionsDialog.vue'
+import TransactionsList from '../TransactionsList.vue'
 import { getTransactionPage, type PlaidTransaction } from '../../api/PlaidService'
 
 vi.mock('../../api/PlaidService', () => ({ getTransactionPage: vi.fn<() => void>() }))
@@ -29,13 +29,13 @@ const coffee: PlaidTransaction = {
   recurring: null,
 }
 
-function mountDialog(props: { visible: boolean; accountId?: string; accountLabel?: string }) {
-  return mount(TransactionsDialog, {
+function mountTable(props: { accountId?: string } = {}) {
+  return mount(TransactionsList, {
     props,
     attachTo: document.body,
     global: {
       plugins: [[PrimeVue, { unstyled: true }]],
-      stubs: { teleport: true },
+      stubs: { teleport: true, TransactionPanel: true },
     },
   })
 }
@@ -45,24 +45,9 @@ beforeEach(() => {
   vi.mocked(getTransactionPage).mockResolvedValue({ transactions: [coffee], total: 1 })
 })
 
-describe('transactions dialog', () => {
-  it('waits until it is opened to load', async () => {
-    const wrapper = mountDialog({ visible: false, accountId: 'checking' })
-    await flushPromises()
-    expect(getTransactionPage).not.toHaveBeenCalled()
-
-    await wrapper.setProps({ visible: true })
-    await flushPromises()
-
-    expect(getTransactionPage).toHaveBeenCalledWith(0, 50, 'checking', undefined)
-  })
-
+describe('transactions table', () => {
   it('shows each transaction as a table row', async () => {
-    const wrapper = mountDialog({
-      visible: true,
-      accountId: 'checking',
-      accountLabel: 'Checking ••1234',
-    })
+    const wrapper = mountTable({ accountId: 'checking' })
     await flushPromises()
 
     const cells = wrapper.findAll('tbody tr td').map((cell) => cell.text())
@@ -73,7 +58,6 @@ describe('transactions dialog', () => {
       'Guilt-free spending',
       '-$4.75',
     ])
-    expect(wrapper.text()).toContain('Checking ••1234 · 1 total')
   })
 
   it('labels transactions sorting has not reached yet', async () => {
@@ -81,7 +65,7 @@ describe('transactions dialog', () => {
       transactions: [{ ...coffee, bucket: null }],
       total: 1,
     })
-    const wrapper = mountDialog({ visible: true })
+    const wrapper = mountTable()
     await flushPromises()
 
     expect(wrapper.text()).toContain('Not sorted yet')
@@ -89,7 +73,7 @@ describe('transactions dialog', () => {
 
   it('loads the next page from the paginator', async () => {
     vi.mocked(getTransactionPage).mockResolvedValue({ transactions: [coffee], total: 120 })
-    const wrapper = mountDialog({ visible: true, accountId: 'checking' })
+    const wrapper = mountTable({ accountId: 'checking' })
     await flushPromises()
 
     await wrapper.get('button[aria-label="Next Page"]').trigger('click')
@@ -100,7 +84,7 @@ describe('transactions dialog', () => {
 
   it('offers a retry when a page fails to load', async () => {
     vi.mocked(getTransactionPage).mockRejectedValueOnce(new Error('Server unavailable'))
-    const wrapper = mountDialog({ visible: true, accountId: 'checking' })
+    const wrapper = mountTable({ accountId: 'checking' })
     await flushPromises()
     expect(wrapper.text()).toContain('We couldn’t load your transactions.')
 
@@ -122,10 +106,34 @@ describe('transactions dialog', () => {
       ],
       total: 2,
     })
-    const wrapper = mountDialog({ visible: true })
+    const wrapper = mountTable()
     await flushPromises()
 
     const buckets = wrapper.findAll('.bucket').map((cell) => cell.text())
     expect(buckets).toEqual(['Income', 'Transfer in'])
+  })
+
+  it('shows a picked transaction beside the table until it’s closed', async () => {
+    const wrapper = mountTable()
+    await flushPromises()
+    await wrapper.get('.name-button').trigger('click')
+
+    const panel = wrapper.getComponent({ name: 'TransactionPanel' })
+    expect(panel.props()).toMatchObject({ visible: true, docked: true, transaction: coffee })
+    expect(wrapper.get('.name-button').attributes('aria-pressed')).toBe('true')
+
+    await panel.vm.$emit('update:visible', false)
+    await flushPromises()
+    expect(wrapper.get('.name-button').attributes('aria-pressed')).toBe('false')
+  })
+
+  it('loads the table again after a change in the panel, and passes it on', async () => {
+    const wrapper = mountTable()
+    await flushPromises()
+    await wrapper.get('tbody tr').trigger('click')
+    await wrapper.getComponent({ name: 'TransactionPanel' }).vm.$emit('changed')
+    await flushPromises()
+    expect(getTransactionPage).toHaveBeenCalledTimes(2)
+    expect(wrapper.emitted('changed')).toHaveLength(1)
   })
 })

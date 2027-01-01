@@ -170,6 +170,14 @@ h1 {
   background-color: var(--app-inset);
 }
 
+/* A list with what was picked from it alongside. */
+.beside-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22.5rem;
+  gap: 2rem;
+  align-items: start;
+}
+
 /* A card's or section's title, the same on every page. */
 .card-title {
   margin: 0;

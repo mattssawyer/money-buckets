@@ -149,7 +149,6 @@ const unplacedCount = computed(() => (loadingEstimates.value ? 0 : unplaced.valu
 // The bills on no line stay folded away until the user asks to place them.
 const showUnplaced = ref(false)
 const recurringVisible = ref(false)
-const recurringStartOn = ref<'recurring' | 'possible'>('recurring')
 // The suggestions the plan was last brought up to date with, so answers given in the recurring
 // dialog can be told apart from bills the user skipped or took off a line.
 let recurringBefore: Promise<PlanSuggestionsResponse | null> | null = null
@@ -357,11 +356,10 @@ async function loadSuggestions() {
   return suggestions
 }
 
-function openRecurring(startOn: 'recurring' | 'possible') {
+function openRecurring() {
   // A saved plan didn't load the recurring payments, so what they were before any answers is
   // loaded now.
   recurringBefore ??= loadSuggestions().catch(() => null)
-  recurringStartOn.value = startOn
   recurringVisible.value = true
 }
 
@@ -764,12 +762,7 @@ function amountValue(amount: number | null) {
                 ? '1 payment might be recurring'
                 : `${unansweredCandidates} payments might be recurring`
             }}</span>
-            <button
-              type="button"
-              class="note-action"
-              aria-haspopup="dialog"
-              @click="openRecurring('possible')"
-            >
+            <button type="button" class="note-action" aria-haspopup="dialog" @click="openRecurring">
               Review
               <ChevronRight :size="16" :stroke-width="1.75" aria-hidden="true" />
             </button>
@@ -1170,7 +1163,7 @@ function amountValue(amount: number | null) {
             class="recurring-button"
             aria-label="Recurring payments"
             aria-haspopup="dialog"
-            @click="openRecurring('recurring')"
+            @click="openRecurring"
           >
             <template #icon>
               <Repeat :size="16" :stroke-width="1.75" aria-hidden="true" />
@@ -1209,11 +1202,7 @@ function amountValue(amount: number | null) {
       </div>
     </footer>
 
-    <RecurringDialog
-      v-model:visible="recurringVisible"
-      :start-on="recurringStartOn"
-      @changed="onRecurringChanged"
-    />
+    <RecurringDialog v-model:visible="recurringVisible" @changed="onRecurringChanged" />
   </div>
 </template>
 
