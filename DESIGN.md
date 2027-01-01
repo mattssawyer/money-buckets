@@ -161,7 +161,7 @@ Three ideas decide most questions:
 
 That's the order wherever spending is shown. The plan editor asks for fixed costs, investments and savings, and guilt-free is what's left; the money flow chart follows that order too, with guilt-free last.
 
-A bucket color means its bucket and nothing else, and the bucket's name is always beside it, since blue and violet are hard to tell apart for some color-blind people. Violet also marks the Invested trend on Investments. There, cash is drawn in Ink and what's owed in gray, so blue and green keep their meaning. Payees keep their own logos, or a gray icon.
+A bucket color means its bucket and nothing else, and the bucket's name is always beside it, since blue and violet are hard to tell apart for some color-blind people. The charts on Investments don't use them: net worth, what's invested and cash are drawn in Ink, and what's owed in gray. Payees keep their own logos, or a gray icon.
 
 ### Status
 - **Success** (`success`): money in, and a change for the better.
