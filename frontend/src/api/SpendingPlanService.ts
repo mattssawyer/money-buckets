@@ -107,12 +107,13 @@ export const TAKE_HOME_CHANGE = 'take-home'
 
 /**
  * A suggested change to the saved plan: a bill that isn't on it (ADD), costs something else now
- * (AMOUNT) or ended (REMOVE), or take-home pay that's different (PAY). Amounts are per month.
+ * (AMOUNT) or ended (REMOVE), or take-home pay that's different (PAY) or stopped (PAY_STOPPED).
+ * Amounts are per month.
  */
 export interface PlanChange {
   /** The payment's stream id, or TAKE_HOME_CHANGE. */
   id: string
-  type: 'ADD' | 'AMOUNT' | 'REMOVE' | 'PAY'
+  type: 'ADD' | 'AMOUNT' | 'REMOVE' | 'PAY' | 'PAY_STOPPED'
   /** Null for pay. */
   name: string | null
   /** Where the bill is or would go; null when the user has to choose. */
@@ -127,6 +128,8 @@ export interface PlanChange {
   ended: 'STOPPED' | 'DISMISSED' | null
   category: string | null
   category_detailed: string | null
+  /** In a check-in, the day a new amount was first charged or pay last came, when it's known. */
+  since?: string | null
 }
 
 export interface PlanLineName {
@@ -190,6 +193,72 @@ export async function undoPlanChange(id: string, added: boolean): Promise<PlanCh
     added,
   })
   return data
+}
+
+/** The month's changes to the plan, asked about together. */
+export interface PlanCheckIn {
+  /** The first of the month. */
+  month: string
+  /** Whether it's still to be done. */
+  due: boolean
+  /** When it isn't due, only pay that dropped a lot or stopped. */
+  changes: PlanChange[]
+  /** The plan's lines, for a bill that has none. */
+  lines: PlanLineName[]
+  /** What the plan as it is leaves for guilt-free spending; null until it has take-home pay. */
+  guilt_free: number | null
+  can_undo: boolean
+}
+
+/** The check-in for a month, given as its first day, or null if the user hasn't saved a plan. */
+export async function getPlanCheckIn(month: string): Promise<PlanCheckIn | null> {
+  try {
+    const { data } = await apiClient.get<PlanCheckIn>('/spending-plan/check-in', {
+      params: { month },
+    })
+    return data
+  } catch (error) {
+    if (isAxiosError(error) && error.response?.status === 404) return null
+    throw error
+  }
+}
+
+/** What the plan would leave for guilt-free spending with these answers, without saving them. */
+export async function previewPlanCheckIn(
+  month: string,
+  answers: PlanChangeAnswer[],
+): Promise<number | null> {
+  const { data } = await apiClient.post<{ guilt_free: number | null }>(
+    '/spending-plan/check-in/preview',
+    { month, answers },
+  )
+  return data.guilt_free
+}
+
+/** Saves the answers, which is it for the month: 'outdated' when something changed since. */
+export function finishPlanCheckIn(
+  month: string,
+  answers: PlanChangeAnswer[],
+): Promise<PlanCheckIn | 'outdated'> {
+  return postCheckIn('/spending-plan/check-in', { month, answers })
+}
+
+/** Puts the plan back as it was before the month's check-in. */
+export function undoPlanCheckIn(month: string): Promise<PlanCheckIn | 'outdated'> {
+  return postCheckIn('/spending-plan/check-in/undo', { month })
+}
+
+async function postCheckIn(
+  path: string,
+  body: { month: string; answers?: PlanChangeAnswer[] },
+): Promise<PlanCheckIn | 'outdated'> {
+  try {
+    const { data } = await apiClient.post<PlanCheckIn>(path, body)
+    return data
+  } catch (error) {
+    if (isAxiosError(error) && error.response?.status === 409) return 'outdated'
+    throw error
+  }
 }
 
 /**

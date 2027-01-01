@@ -25,6 +25,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
@@ -38,6 +39,11 @@ public class RecurringPayments {
     /** Charges that show how often a payee is paid lately, rather than years ago. */
     private static final int RECENT_CHARGES = 4;
     private static final int CHARGES_TO_TELL = 3;
+    /** Two charges further apart than this aren't one run of a monthly bill. */
+    private static final int LONGEST_GAP_DAYS = 62;
+    /** Pay that stopped longer ago than this isn't news. */
+    private static final int STOPPED_PAY_DAYS = 90;
+    private static final String TRANSFER_IN = "TRANSFER_IN";
     /** How many days apart the two payments of a month can be when something is paid twice in it. */
     private static final int FEWEST_DAYS_APART = 10;
     private static final int MOST_DAYS_APART = 20;
@@ -397,6 +403,94 @@ public class RecurringPayments {
                 .distinct()
                 .limit(RECENT_CHARGES)
                 .toList();
+    }
+
+    /**
+     * The day each payment was first charged its current amount, without a break since, by stream
+     * id. One whose amount no charge matches isn't here.
+     */
+    public Map<String, LocalDate> since(UUID userId, List<RecurringPayment> payments) {
+        Map<String, Integer> shares = trackedAccounts.shares(userId, null);
+        if (shares.isEmpty() || payments.isEmpty()) {
+            return Map.of();
+        }
+        Map<RecurringMerchant, List<PlaidTransaction>> charges = payees.charges(userId, shares.keySet());
+        Map<String, LocalDate> since = new HashMap<>();
+        for (RecurringPayment payment : payments) {
+            LocalDate start = payment.payee() == null ? null
+                    : since(payment.amount(), charges.getOrDefault(payment.payee(), List.of()));
+            if (start != null) {
+                since.put(payment.streamId(), start);
+            }
+        }
+        return since;
+    }
+
+    /** @param charges the payee's, newest first */
+    static LocalDate since(BigDecimal amount, List<PlaidTransaction> charges) {
+        LocalDate start = null;
+        for (PlaidTransaction charge : charges) {
+            if (!isClose(charge.getAmount(), amount)) {
+                continue;
+            }
+            LocalDate date = charge.getTransactionDate();
+            if (start != null && date.isBefore(start.minusDays(LONGEST_GAP_DAYS))) {
+                break;
+            }
+            start = date;
+        }
+        return start;
+    }
+
+    /**
+     * The day pay last came, when every paycheck the user had is known to have stopped lately.
+     * Empty while any pay still comes, even from a payee that isn't regular yet, and when pay is
+     * only missing because its bank was disconnected.
+     */
+    public Optional<LocalDate> payStopped(UUID userId) {
+        Map<String, Integer> shares = trackedAccounts.shares(userId, null);
+        if (shares.isEmpty()) {
+            return Optional.empty();
+        }
+        LocalDate today = LocalDate.now(clock);
+        Map<RecurringMerchant, RecurringAnswer> answers = candidates.answers(userId);
+        Set<RecurringMerchant> stopped = new HashSet<>();
+        for (PlaidRecurringStream stream : streamRepository.findAllByUserIdAndAccountIdIn(userId, shares.keySet())) {
+            RecurringMerchant payee = RecurringMerchant.of(stream);
+            RecurringAnswer answer = answers.get(payee);
+            if (!stream.isInflow() || TRANSFER_IN.equals(stream.getCategory())
+                    || answer != null && !answer.isConfirmed()) {
+                continue;
+            }
+            if (!stream.hasStopped(today, answer == null ? null : answer.getFrequency())) {
+                return Optional.empty();
+            }
+            stopped.add(payee);
+        }
+        answers.forEach((payee, answer) -> {
+            if (answer.isConfirmed() && payee.kind() == RecurringKind.PAYCHECK) {
+                stopped.add(payee);
+            }
+        });
+        if (stopped.isEmpty()) {
+            return Optional.empty();
+        }
+        Map<RecurringMerchant, List<PlaidTransaction>> charges = payees.charges(userId, shares.keySet());
+        LocalDate last = latest(charges, stopped::contains);
+        // Money from someone new since then can be a new job.
+        LocalDate other = latest(charges, payee -> payee.kind() == RecurringKind.PAYCHECK && !stopped.contains(payee));
+        return last == null || last.isBefore(today.minusDays(STOPPED_PAY_DAYS)) || other != null && other.isAfter(last)
+                ? Optional.empty()
+                : Optional.of(last);
+    }
+
+    private static LocalDate latest(
+            Map<RecurringMerchant, List<PlaidTransaction>> charges, Predicate<RecurringMerchant> payees) {
+        return charges.entrySet().stream()
+                .filter(each -> payees.test(each.getKey()))
+                .map(each -> each.getValue().get(0).getTransactionDate())
+                .max(Comparator.naturalOrder())
+                .orElse(null);
     }
 
     /** Within 1%, since pay can differ by a few cents. */

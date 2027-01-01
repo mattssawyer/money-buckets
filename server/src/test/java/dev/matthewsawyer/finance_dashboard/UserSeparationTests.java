@@ -140,6 +140,10 @@ class UserSeparationTests {
             "GET /spending-plan/changes",
             "POST /spending-plan/changes/answers",
             "POST /spending-plan/changes/undo",
+            "GET /spending-plan/check-in",
+            "POST /spending-plan/check-in",
+            "POST /spending-plan/check-in/preview",
+            "POST /spending-plan/check-in/undo",
             "GET /spending-plan/spending-history",
             "GET /spending-plan/line-defaults",
             "PUT /payees/corrections",
@@ -392,6 +396,39 @@ class UserSeparationTests {
         assertEquals(1, plans.findByUserId(aliceId).orElseThrow().getLines().size());
         assertTrue(body(as(ALICE, HttpMethod.GET, "/spending-plan/changes"), status().isOk())
                 .contains("alice-stream"));
+    }
+
+    @Test
+    void keepsCheckInsToTheirOwnPlans() throws Exception {
+        LocalDate month = LocalDate.now().withDayOfMonth(1);
+        String checkIn = "/spending-plan/check-in?month=" + month;
+        mockMvc.perform(as(BOB, HttpMethod.GET, checkIn)).andExpect(status().isNotFound());
+        String alices = body(as(ALICE, HttpMethod.GET, checkIn), status().isOk());
+        assertTrue(alices.contains("alice's rent"), alices);
+        mockMvc.perform(as(ALICE, HttpMethod.GET, "/spending-plan/check-in?month=" + month.minusMonths(2)))
+                .andExpect(status().isBadRequest());
+
+        // Alice's plan is from an earlier month, so hers is due. Bob's is new.
+        entityManager.createNativeQuery("UPDATE spending_plans SET created_at = :then WHERE user_id = :alice")
+                .setParameter("then", Instant.now().minusSeconds(40 * 86400))
+                .setParameter("alice", aliceId).executeUpdate();
+        entityManager.clear();
+        mockMvc.perform(as(BOB, HttpMethod.PUT, "/spending-plan").content("{\"take_home\": 1, \"lines\": []}"))
+                .andExpect(status().isOk());
+        String answers = "{\"month\": \"" + month + "\", \"answers\": [{\"id\": \"alice-stream\", "
+                + "\"type\": \"ADD\", \"accepted\": false}]}";
+        mockMvc.perform(as(BOB, HttpMethod.POST, "/spending-plan/check-in/preview").content(answers))
+                .andExpect(status().isConflict());
+        mockMvc.perform(as(BOB, HttpMethod.POST, "/spending-plan/check-in").content(answers))
+                .andExpect(status().isConflict());
+        mockMvc.perform(as(BOB, HttpMethod.POST, "/spending-plan/check-in/undo").content(answers))
+                .andExpect(status().isConflict());
+        assertTrue(body(as(ALICE, HttpMethod.GET, checkIn), status().isOk()).contains("\"due\":true"));
+
+        assertTrue(body(as(ALICE, HttpMethod.POST, "/spending-plan/check-in").content(answers), status().isOk())
+                .contains("\"due\":false"));
+        assertTrue(body(as(ALICE, HttpMethod.POST, "/spending-plan/check-in/undo").content(answers), status().isOk())
+                .contains("\"due\":true"));
     }
 
     @Test

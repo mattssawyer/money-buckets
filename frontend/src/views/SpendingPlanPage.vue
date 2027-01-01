@@ -4,7 +4,7 @@ import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import PageHeader from '../components/PageHeader.vue'
-import PlanChangesCard from '../components/PlanChangesCard.vue'
+import PlanCheckIn from '../components/PlanCheckIn.vue'
 import PlanStart from '../components/PlanStart.vue'
 import SkeletonCard from '../components/SkeletonCard.vue'
 import SkeletonRows from '../components/SkeletonRows.vue'
@@ -75,7 +75,7 @@ async function loadSpending() {
 /** Loads the plan again behind what's on screen, which stays if that fails. */
 async function refresh() {
   if (loadError.value) return loadPlan()
-  void changes.value?.refresh()
+  void checkIn.value?.refresh()
   void start.value?.refresh()
   await reload()
 }
@@ -90,21 +90,16 @@ async function reload() {
   }
 }
 
-/** A change was taken from the card of changes, which can put payees on other lines too. */
+/** The check-in changed the plan, which can put payees on other lines too. */
 function onPlanChanged() {
   void reload()
   void refreshSidebar()
 }
 
-/** With the card of changes gone, the keyboard goes on from the plan below it. */
-function afterChanges() {
-  page.value?.querySelector<HTMLElement>('.edit-button')?.focus()
-}
-
 const route = useRoute()
 const router = useRouter()
 const overview = useTemplateRef('overview')
-const changes = useTemplateRef('changes')
+const checkIn = useTemplateRef('checkIn')
 const start = useTemplateRef('start')
 const page = useTemplateRef<HTMLElement>('page')
 
@@ -140,7 +135,7 @@ function onSaved(plan: SavedPlan) {
   // Saving can put payees on other lines.
   void loadSpending()
   void refreshSidebar()
-  void changes.value?.refresh()
+  void checkIn.value?.refresh()
 }
 </script>
 
@@ -188,7 +183,7 @@ function onSaved(plan: SavedPlan) {
       </section>
 
       <template v-else-if="savedPlan">
-        <PlanChangesCard ref="changes" @changed="onPlanChanged" @done="afterChanges" />
+        <PlanCheckIn ref="checkIn" @changed="onPlanChanged" />
         <SpendingPlanOverview
           ref="overview"
           :plan="savedPlan"

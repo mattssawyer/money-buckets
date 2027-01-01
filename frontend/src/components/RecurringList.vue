@@ -124,7 +124,7 @@ const onPlan = computed(
 
 /** What came of something the user answered, which stays in its place for the rest of the visit. */
 interface Result {
-  state: 'adding' | 'added' | 'noted' | 'pay' | 'updated' | 'skipped'
+  state: 'adding' | 'added' | 'noted' | 'pay' | 'skipped'
   id: string
   name: string
   /** Per month. */
@@ -150,14 +150,16 @@ interface Ask {
   result?: Result
 }
 
-/** Everything that needs the user, and what came of what they've answered. */
+/** Guesses, bills just confirmed that need a line, and what came of what the user answered. */
 const asks = computed<Ask[]>(() => {
   const listed = new Set(rows.value.map((row) => row.stream_id))
   const changes = (plan.value?.changes ?? []).filter(
     (change) =>
       !results.value.has(change.id) &&
-      // Pay is every account's together.
-      (change.type === 'ADD' ? listed.has(change.id) : change.type === 'PAY' && !props.accountId),
+      // Everything else waits for the month's check-in.
+      change.type === 'ADD' &&
+      confirmed.value.has(change.id) &&
+      listed.has(change.id),
   )
   return [
     ...guesses.value
@@ -171,7 +173,7 @@ const asks = computed<Ask[]>(() => {
     ...changes.map((change) => ({
       key: change.id,
       name: change.name ?? '',
-      first: confirmed.value.has(change.id),
+      first: true,
       change,
     })),
     ...[...results.value.values()].map((result) => ({
@@ -299,11 +301,11 @@ async function answerChange(change: PlanChange, accepted: boolean, line?: PlanLi
   try {
     if (await answerPlan([answerTo(change, accepted, line)])) {
       const result: Result = {
-        state: accepted ? (change.type === 'PAY' ? 'updated' : 'added') : 'skipped',
+        state: accepted ? 'added' : 'skipped',
         id: change.id,
         name: change.name ?? '',
         amount: change.amount ?? 0,
-        category: change.type === 'PAY' ? 'INCOME' : change.category,
+        category: change.category,
         categoryDetailed: change.category_detailed,
       }
       results.value.set(change.id, result)
@@ -363,10 +365,8 @@ function resultTitle({ state, name }: Result) {
       return `${name} repeats`
     case 'pay':
       return `${name} is your pay`
-    case 'updated':
-      return 'Your plan has your new pay'
     case 'skipped':
-      return `${name || 'Your pay'} stays ${name ? 'out of your plan' : 'as it is in your plan'}`
+      return `${name} stays out of your plan`
   }
 }
 
@@ -384,7 +384,6 @@ function resultBrief({ state }: Result) {
     added: 'In your plan',
     noted: 'Saved for your plan',
     pay: 'Marked as your pay',
-    updated: 'Updated in your plan',
     skipped: 'Left as it is',
   }[state]
 }
@@ -395,7 +394,7 @@ function placeOfResult({ state, id, amount }: Result) {
   return place && { ...place, amount: `${formatPlanAmount(roundCents(amount))} a month` }
 }
 
-const canUndo = ({ state }: Result) => state !== 'adding' && state !== 'updated'
+const canUndo = ({ state }: Result) => state !== 'adding'
 
 /**
  * Where an answer leaves a row. With the answer forgotten, one of Plaid's streams is recurring
@@ -507,23 +506,8 @@ function planPlace(
   if (stream.category_detailed === CARD_PAYMENT) return undefined
   return {
     line: 'Not in your plan',
-    missing: plan.value.changes.some(
-      (change) =>
-        change.id === stream.stream_id ||
-        (change.type === 'ADD' &&
-          rows.value.some((row) => row.stream_id === change.id && isSameBill(row, stream))),
-    ),
+    missing: asks.value.some((ask) => ask.change?.id === stream.stream_id),
   }
-}
-
-/** One bill paid twice a month can be two streams, which the plan asks about once. */
-function isSameBill(a: RecurringStream, b: RecurringStream) {
-  return (
-    a.merchant_key != null &&
-    a.merchant_key === b.merchant_key &&
-    a.kind === b.kind &&
-    recurringLabel(a).toLowerCase() === recurringLabel(b).toLowerCase()
-  )
 }
 
 /** The line it would be on, unless that or its group already says so, and the user's part of it. */

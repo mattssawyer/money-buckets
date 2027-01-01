@@ -43,6 +43,7 @@ vi.mock('../../api/SpendingPlanService', () => ({
   answerPlanChanges: vi.fn<typeof answerPlanChanges>(),
   undoPlanChange: vi.fn<typeof undoPlanChange>(),
   getPlanChanges: vi.fn<() => Promise<null>>(),
+  getPlanCheckIn: vi.fn<() => Promise<null>>(),
   getGuiltFreeLeft:
     vi.fn<(range: { start: string; end: string }) => Promise<GuiltFreeLeftResponse | null>>(),
 }))

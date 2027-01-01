@@ -132,14 +132,11 @@ describe('recurring list and the plan', () => {
     expect(wrapper.get('.group-total').text()).toContain('$1,055')
   })
 
-  it('marks both payments of a bill paid twice a month as missing', async () => {
-    vi.mocked(getRecurringTransactions).mockResolvedValue([
-      rent,
-      phone,
-      { ...phone, stream_id: 'phone-2' },
-    ])
+  it('leaves bills the plan doesn’t have for the monthly check-in', async () => {
+    vi.mocked(getRecurringCandidates).mockResolvedValue([])
     const { wrapper } = await mountList()
-    expect(wrapper.findAll('.columns .row .missing')).toHaveLength(2)
+    expect(wrapper.find('.guesses').exists()).toBe(false)
+    expect(wrapper.find('.columns .missing').exists()).toBe(false)
   })
 
   it('puts a confirmed bill on the plan, and Undo takes both back', async () => {
@@ -186,14 +183,19 @@ describe('recurring list and the plan', () => {
     expect(wrapper.get('.columns').text()).toContain('Gym Co')
   })
 
-  it('skips a bill the plan doesn’t have', async () => {
+  it('can leave a bill just confirmed out of the plan', async () => {
     const { wrapper, press } = await mountList()
+    const asking = { ...start, changes: [{ ...addPhone, id: 'gym', name: 'Gym Co', line: null }] }
+    vi.mocked(answerPlanChanges).mockResolvedValue(asking)
+    vi.mocked(getPlanChanges).mockResolvedValue(asking)
+    vi.mocked(getRecurringCandidates).mockResolvedValue([{ ...gym, status: 'CONFIRMED' }])
+    await press('Yes, Gym Co repeats')
     vi.mocked(answerPlanChanges).mockResolvedValue({ ...start, changes: [] })
-    await press('Skip: Verizon')
-    expect(answerPlanChanges).toHaveBeenCalledWith([
-      { id: 'phone', type: 'ADD', accepted: false, amount: 55 },
+    await press('Skip: Gym Co')
+    expect(answerPlanChanges).toHaveBeenLastCalledWith([
+      { id: 'gym', type: 'ADD', accepted: false, amount: 55 },
     ])
-    expect(wrapper.get('.guesses').text()).toContain('Verizon stays out of your plan')
+    expect(wrapper.get('.guesses').text()).toContain('Gym Co stays out of your plan')
   })
 
   it('offers a plan when there is none, and says when it can’t check', async () => {

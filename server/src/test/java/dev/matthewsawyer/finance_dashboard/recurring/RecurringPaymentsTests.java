@@ -63,6 +63,19 @@ class RecurringPaymentsTests {
     }
 
     @Test
+    void datesAnAmountFromItsFirstChargeInARow() {
+        assertEquals(LocalDate.parse("2026-11-03"), RecurringPayments.since(new BigDecimal("40"), List.of(
+                charge("40", "2026-12-03"), charge("40", "2026-11-03"), charge("25", "2026-10-03"),
+                // The same price a year before was another run.
+                charge("40", "2025-10-03"))));
+        // Two subscriptions from one company.
+        assertEquals(LocalDate.parse("2026-10-05"), RecurringPayments.since(new BigDecimal("2.99"), List.of(
+                charge("9.99", "2026-12-20"), charge("2.99", "2026-12-05"), charge("9.99", "2026-11-20"),
+                charge("2.99", "2026-11-05"), charge("2.99", "2026-10-05"))));
+        assertNull(RecurringPayments.since(new BigDecimal("40"), List.of(charge("25", "2026-12-03"))));
+    }
+
+    @Test
     void oneExtraPaymentDoesNotMakeABillComeTwice() {
         RecurringMerchant payee = new RecurringMerchant(RecurringKind.BILL, "car loan");
         assertEquals(List.of(), RecurringPayments.twiceAMonth(payee, new BigDecimal("300"), List.of(

@@ -1,6 +1,7 @@
 package dev.matthewsawyer.finance_dashboard.plan;
 
 import dev.matthewsawyer.finance_dashboard.model.PlanBillSeen;
+import dev.matthewsawyer.finance_dashboard.model.PlanCheckIn;
 import dev.matthewsawyer.finance_dashboard.model.RecurringFrequency;
 import dev.matthewsawyer.finance_dashboard.model.RecurringMerchant;
 import dev.matthewsawyer.finance_dashboard.model.SpendingPlan;
@@ -11,6 +12,7 @@ import dev.matthewsawyer.finance_dashboard.recurring.RecurringCandidate;
 import dev.matthewsawyer.finance_dashboard.recurring.RecurringPayment;
 import dev.matthewsawyer.finance_dashboard.recurring.RecurringPayments;
 import dev.matthewsawyer.finance_dashboard.repository.PlanBillSeenRepository;
+import dev.matthewsawyer.finance_dashboard.repository.PlanCheckInRepository;
 import dev.matthewsawyer.finance_dashboard.repository.SpendingPlanRepository;
 import dev.matthewsawyer.finance_dashboard.sorting.PlanLines;
 import org.springframework.stereotype.Service;
@@ -18,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -25,6 +28,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -48,18 +52,28 @@ public class PlanChanges {
 
     private static final BigDecimal SMALLEST_CHANGE = BigDecimal.ONE;
     private static final BigDecimal SMALLEST_PERCENT = BigDecimal.TEN;
+    /** Pay at or under this percent of the plan's can't wait for the next check-in. */
+    private static final BigDecimal PAY_DROPPED_TO = BigDecimal.valueOf(75);
+    /** An amount that has been the same for longer than this isn't worth dating. */
+    private static final int MONTHS_TO_DATE = 6;
+    private static final Set<String> LESS_THAN_MONTHLY = Set.of(
+            RecurringFrequency.QUARTERLY.name(), RecurringFrequency.SEMI_ANNUALLY.name(),
+            RecurringFrequency.ANNUALLY.name());
 
     private final SpendingPlanRepository planRepository;
     private final PlanBillSeenRepository seenRepository;
+    private final PlanCheckInRepository checkInRepository;
     private final RecurringPayments recurringPayments;
 
     public PlanChanges(
             SpendingPlanRepository planRepository,
             PlanBillSeenRepository seenRepository,
+            PlanCheckInRepository checkInRepository,
             RecurringPayments recurringPayments
     ) {
         this.planRepository = planRepository;
         this.seenRepository = seenRepository;
+        this.checkInRepository = checkInRepository;
         this.recurringPayments = recurringPayments;
     }
 
@@ -71,7 +85,9 @@ public class PlanChanges {
         /** A bill on the plan that stopped, or that the user said doesn't repeat. */
         REMOVE,
         /** Take-home pay that's different from the plan's. */
-        PAY
+        PAY,
+        /** Take-home pay that stopped coming. It can only be turned down: nothing replaces it. */
+        PAY_STOPPED
     }
 
     /**
@@ -83,6 +99,7 @@ public class PlanChanges {
      * @param planAmount what the plan has; null when it has nothing
      * @param lineAmount for a bill to add, the line's own amount it would be part of, if it has one
      * @param ended why a bill would come off; null otherwise
+     * @param since when the amount was first charged, or when pay last came; null when it isn't known
      */
     public record Change(
             String id,
@@ -95,8 +112,17 @@ public class PlanChanges {
             BigDecimal lineAmount,
             RecurringPayments.Ended ended,
             String category,
-            String categoryDetailed
+            String categoryDetailed,
+            LocalDate since
     ) {
+        private Change since(LocalDate since) {
+            return new Change(id, type, name, bucket, line, amount, planAmount, lineAmount, ended, category,
+                    categoryDetailed, since);
+        }
+    }
+
+    /** What the user last settled for a bill; {@code existed} is false when they hadn't. */
+    record Seen(String id, boolean existed, BigDecimal monthlyAmount) {
     }
 
     /** The line a recurring payment is on. */
@@ -134,6 +160,49 @@ public class PlanChanges {
     }
 
     /**
+     * What to ask about in a month's check-in. A new amount has to have been charged in both of
+     * the two months before, so one odd month isn't mentioned. When the check-in isn't due, only
+     * pay that dropped a lot or stopped is here.
+     */
+    Changes forCheckIn(SpendingPlan plan, LocalDate month, boolean due) {
+        return new State(plan.getUserId(), plan).forCheckIn(month, due);
+    }
+
+    /** The plan as it would be with these answers. Nothing is saved. */
+    SpendingPlan preview(SpendingPlan plan, List<Answer> answers) {
+        SpendingPlan copy = PlanSnapshot.of(plan).copy(plan);
+        State state = new State(plan.getUserId(), copy, false);
+        answers.forEach(state::answer);
+        return copy;
+    }
+
+    List<Seen> seen(UUID userId, List<String> ids) {
+        Map<String, PlanBillSeen> seen = new HashMap<>();
+        seenRepository.findAllByUserId(userId).forEach(each -> seen.put(each.getStreamId(), each));
+        return ids.stream().distinct()
+                .map(id -> new Seen(id, seen.containsKey(id),
+                        seen.containsKey(id) ? seen.get(id).getMonthlyAmount() : null))
+                .toList();
+    }
+
+    void restore(UUID userId, List<Seen> before) {
+        State state = new State(userId, planRepository.findByUserId(userId).orElseThrow());
+        for (Seen each : before) {
+            if (each.existed()) {
+                state.settle(each.id(), each.monthlyAmount());
+            } else {
+                state.forget(each.id());
+            }
+        }
+        seenRepository.flush();
+    }
+
+    /** The plan is changing some other way, which undoing the last check-in would lose. */
+    private void keepCheckIn(UUID userId) {
+        checkInRepository.findById(userId).ifPresent(PlanCheckIn::keep);
+    }
+
+    /**
      * Applies the answers together, or none of them. Accepting a bill that's on no line and comes
      * without one leaves it suggested, for the user to choose its line.
      *
@@ -142,6 +211,7 @@ public class PlanChanges {
     @Transactional
     public Optional<Changes> answer(UUID userId, List<Answer> answers) {
         return planRepository.findByUserId(userId).map(plan -> {
+            keepCheckIn(userId);
             State state = new State(userId, plan);
             for (Answer answer : answers) {
                 state.answer(answer);
@@ -157,6 +227,7 @@ public class PlanChanges {
     @Transactional
     public Optional<Changes> undo(UUID userId, String id, boolean added) {
         return planRepository.findByUserId(userId).map(plan -> {
+            keepCheckIn(userId);
             State state = new State(userId, plan);
             if (added) {
                 state.takeOff(id);
@@ -188,6 +259,7 @@ public class PlanChanges {
      */
     @Transactional
     public void planSaved(UUID userId, Before before, Collection<String> offered) {
+        keepCheckIn(userId);
         SpendingPlan plan = planRepository.findByUserId(userId).orElseThrow();
         State state = new State(userId, plan);
         Map<String, BigDecimal> now = billsOf(plan);
@@ -224,6 +296,16 @@ public class PlanChanges {
         return a == null || b == null ? a == b : a.compareTo(b) == 0;
     }
 
+    private static boolean isNewAmount(Change change) {
+        return change.type() == Type.AMOUNT || change.type() == Type.PAY && change.planAmount() != null;
+    }
+
+    /** Pay far under the plan's, which the rest of the plan depends on. */
+    private static boolean isUrgent(Change change) {
+        return change.type() == Type.PAY && change.amount().multiply(BigDecimal.valueOf(100))
+                .compareTo(change.planAmount().multiply(PAY_DROPPED_TO)) <= 0;
+    }
+
     /** Whether an amount moved enough to mention: by a dollar and by 10%. */
     static boolean moved(BigDecimal from, BigDecimal to) {
         if (from == null || to == null) {
@@ -247,20 +329,77 @@ public class PlanChanges {
         private final Set<String> steady;
         private final Map<RecurringMerchant, RecurringFrequency> paidLately;
         private final Map<String, PlanBillSeen> seen = new HashMap<>();
+        private final Optional<LocalDate> payStopped;
+        /** False to try answers out. */
+        private final boolean saves;
 
         State(UUID userId, SpendingPlan plan) {
+            this(userId, plan, true);
+        }
+
+        State(UUID userId, SpendingPlan plan, boolean saves) {
+            this.saves = saves;
             this.userId = userId;
             this.plan = plan;
             this.counting = recurringPayments.counted(userId).payments();
             this.steady = recurringPayments.steady(userId, counting);
             this.paidLately = recurringPayments.paidLately(userId, counting);
+            this.payStopped = plan.getTakeHome() == null || counting.stream().anyMatch(PlanSuggestions::isPay)
+                    ? Optional.empty()
+                    : recurringPayments.payStopped(userId);
             seenRepository.findAllByUserId(userId).forEach(each -> seen.put(each.getStreamId(), each));
+        }
+
+        Changes forCheckIn(LocalDate month, boolean due) {
+            Changes all = changes();
+            Map<String, Place> places = places();
+            Map<String, LocalDate> since = all.changes().stream().anyMatch(PlanChanges::isNewAmount)
+                    ? recurringPayments.since(userId, counting)
+                    : Map.of();
+            List<Change> asked = new ArrayList<>();
+            for (Change change : all.changes()) {
+                if (change.type() == Type.PAY_STOPPED) {
+                    asked.add(change);
+                } else if (!isNewAmount(change)) {
+                    if (due) {
+                        asked.add(change);
+                    }
+                } else {
+                    List<RecurringPayment> payments = change.type() == Type.PAY
+                            ? counting.stream().filter(PlanSuggestions::isPay).toList()
+                            : counting.stream()
+                                    .filter(payment -> payment.streamId().equals(change.id()))
+                                    .findFirst()
+                                    .map(payment -> together(payment, places))
+                                    .orElse(List.of());
+                    if (isUrgent(change) || due && hasLasted(payments, since, month)) {
+                        asked.add(change.since(payments.stream()
+                                .map(payment -> since.get(payment.streamId()))
+                                .filter(Objects::nonNull)
+                                .max(Comparator.naturalOrder())
+                                .filter(date -> !date.isBefore(month.minusMonths(MONTHS_TO_DATE)))
+                                .orElse(null)));
+                    }
+                }
+            }
+            return new Changes(all.onPlan(), asked, all.lines());
+        }
+
+        /** Whether these amounts were charged in both of the two months before. */
+        private static boolean hasLasted(
+                List<RecurringPayment> payments, Map<String, LocalDate> since, LocalDate month) {
+            return payments.stream()
+                    // A yearly bill at a new price would otherwise take two years to mention.
+                    .filter(payment -> !LESS_THAN_MONTHLY.contains(String.valueOf(payment.frequency())))
+                    .allMatch(payment -> since.containsKey(payment.streamId())
+                            && since.get(payment.streamId()).isBefore(month.minusMonths(1)));
         }
 
         Changes changes() {
             Map<String, Place> places = places();
             List<Change> changes = new ArrayList<>();
             pay().ifPresent(changes::add);
+            stoppedPay().ifPresent(changes::add);
             List<OnPlan> onPlan = new ArrayList<>();
             for (RecurringPayment payment : counting) {
                 Place place = places.get(payment.streamId());
@@ -440,7 +579,7 @@ public class PlanChanges {
             }
             return Optional.of(new Change(payment.streamId(), Type.AMOUNT, PlanSuggestions.item(payment).name(),
                     place.line().getBucket(), place.line().getName(), now, place.item().getAmount(), null, null,
-                    payment.category(), payment.categoryDetailed()));
+                    payment.category(), payment.categoryDetailed(), null));
         }
 
         private Change add(RecurringPayment payment, Map<String, Place> places) {
@@ -449,7 +588,7 @@ public class PlanChanges {
             return new Change(payment.streamId(), Type.ADD, PlanSuggestions.item(payment).name(),
                     placed ? payment.planBucket() : null, placed ? payment.planLine() : null,
                     monthlyAmount(together(payment, places)), null, lineAmount, null,
-                    payment.category(), payment.categoryDetailed());
+                    payment.category(), payment.categoryDetailed(), null);
         }
 
         private List<Change> ended(Map<String, Place> places) {
@@ -470,7 +609,7 @@ public class PlanChanges {
                     }
                     if (ended.containsKey(id)) {
                         changes.add(new Change(id, Type.REMOVE, item.getName(), line.getBucket(), line.getName(),
-                                null, item.getAmount(), null, ended.get(id), null, null));
+                                null, item.getAmount(), null, ended.get(id), null, null, null));
                     }
                 }
             }
@@ -489,7 +628,15 @@ public class PlanChanges {
                 return Optional.empty();
             }
             return Optional.of(new Change(TAKE_HOME, Type.PAY, null, null, null, now, planned, null, null,
-                    null, null));
+                    null, null, null));
+        }
+
+        /** Goes by the day pay last came, so pay that starts and stops again is a new one. */
+        private Optional<Change> stoppedPay() {
+            return payStopped
+                    .map(last -> new Change(TAKE_HOME + "-stopped:" + last, Type.PAY_STOPPED, null, null, null, null,
+                            plan.getTakeHome(), null, null, null, null, last))
+                    .filter(change -> !seen.containsKey(change.id()));
         }
 
         void answer(Answer answer) {
@@ -521,6 +668,9 @@ public class PlanChanges {
         /** Returns false when the bill has no line to go on. */
         private boolean accept(Change change, Answer answer) {
             switch (change.type()) {
+                case PAY_STOPPED -> {
+                    return false;
+                }
                 case PAY -> plan.setTakeHome(change.amount());
                 case AMOUNT -> places().get(change.id()).item().follow(change.amount(), change.id());
                 case REMOVE -> {
@@ -599,13 +749,16 @@ public class PlanChanges {
         }
 
         void settle(String id, BigDecimal monthlyAmount) {
+            if (!saves) {
+                return;
+            }
             PlanBillSeen row = seen.computeIfAbsent(id, key -> new PlanBillSeen(userId, key));
             row.setMonthlyAmount(monthlyAmount);
             seenRepository.save(row);
         }
 
         void forget(String id) {
-            PlanBillSeen row = seen.remove(id);
+            PlanBillSeen row = saves ? seen.remove(id) : null;
             if (row != null) {
                 seenRepository.delete(row);
             }

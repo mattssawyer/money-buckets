@@ -4,7 +4,7 @@ import PrimeVue from 'primevue/config'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import SpendingPlanPage from '../SpendingPlanPage.vue'
 import {
-  getPlanChanges,
+  getPlanCheckIn,
   getPlanSuggestions,
   getSpendingPlan,
   type SpendingPlanResponse,
@@ -24,7 +24,7 @@ vi.mock('../../components/UserMenu.vue', () => ({ default: { template: '<div />'
 
 vi.mock('../../api/SpendingPlanService', () => ({
   getSpendingPlan: vi.fn<() => void>(),
-  getPlanChanges: vi.fn<() => void>(),
+  getPlanCheckIn: vi.fn<() => void>(),
   getPlanSuggestions: vi.fn<() => void>(),
 }))
 
@@ -126,7 +126,7 @@ function button(wrapper: VueWrapper, label: string) {
 beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(getSpendingPlan).mockResolvedValue(null)
-  vi.mocked(getPlanChanges).mockResolvedValue({ on_plan: [], changes: [], lines: [] })
+  vi.mocked(getPlanCheckIn).mockResolvedValue(null)
   vi.mocked(getPlanSuggestions).mockResolvedValue(fakeSuggestions([]))
   vi.mocked(getSpendingByBucket).mockResolvedValue(spending)
   vi.mocked(getTransactions).mockResolvedValue([])
