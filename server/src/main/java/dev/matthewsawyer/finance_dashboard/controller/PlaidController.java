@@ -27,6 +27,7 @@ import dev.matthewsawyer.finance_dashboard.transactions.TransactionType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -328,6 +329,24 @@ public class PlaidController {
             found = transactionRepository.findRecent(user.getId(), shares.keySet(), asked);
         }
 
+        return response(found, shares, payees);
+    }
+
+    /** Every transaction in the tracked accounts, newest first, for the user to download. */
+    @GetMapping("/transactions/all")
+    public TransactionsResponse getAllTransactions(@AuthenticationPrincipal Jwt jwt) {
+        User user = userService.getOrCreateUser(jwt);
+        Map<String, Integer> shares = trackedAccounts.shares(user.getId(), null);
+        if (shares.isEmpty()) {
+            return new TransactionsResponse(List.of(), 0);
+        }
+        return response(
+                transactionRepository.findRecent(user.getId(), shares.keySet(), Pageable.unpaged()),
+                shares, payeeLookup.forUser(user.getId()));
+    }
+
+    private static TransactionsResponse response(
+            Page<PlaidTransaction> found, Map<String, Integer> shares, PayeeLookup.Payees payees) {
         return new TransactionsResponse(
                 found.stream()
                         .map(transaction -> TransactionResponse.from(
@@ -642,6 +661,8 @@ public class PlaidController {
 
     public record AccountResponse(
             @JsonProperty("account_id") String accountId,
+            /** The bank connection it came through. */
+            @JsonProperty("item_id") String itemId,
             @JsonProperty("balances") BalanceResponse balances,
             @JsonProperty("mask") String mask,
             @JsonProperty("name") String name,
@@ -657,6 +678,7 @@ public class PlaidController {
         static AccountResponse from(PlaidAccount account) {
             return new AccountResponse(
                     account.getAccountId(),
+                    account.getItemId(),
                     new BalanceResponse(
                             account.getAvailableBalance(),
                             account.getCurrentBalance(),

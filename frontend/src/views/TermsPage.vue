@@ -46,7 +46,7 @@ import { CONTACT_EMAIL, PLAID_PRIVACY_URL, UPDATED } from '../legal/legal'
       When you connect a bank, you authorize us and Plaid to get your account data from it. Plaid
       handles that connection, and its use of your data is covered by the
       <a :href="PLAID_PRIVACY_URL" target="_blank" rel="noopener">Plaid End User Privacy Policy</a>.
-      You can disconnect a bank at any time on the Accounts page.
+      You can disconnect a bank at any time in Settings.
     </p>
 
     <h2>Your account</h2>

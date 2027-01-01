@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { isAxiosError } from 'axios'
-import { computed, ref } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
+import { ChevronRight } from '@lucide/vue'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import AppDialog from '../components/AppDialog.vue'
+import ConnectedBanks from '../components/ConnectedBanks.vue'
 import PageHeader from '../components/PageHeader.vue'
+import { getAccounts, getAllTransactions } from '../api/PlaidService'
 import { deleteCurrentUser } from '../api/UserService'
 import { useAuth } from '../auth'
+import { saveCsv, transactionsCsv } from '../spending/exportTransactions'
 
 const CONFIRMATION = 'delete'
 
@@ -20,6 +24,28 @@ const deleting = ref(false)
 const deleteError = ref('')
 
 const confirmed = computed(() => typed.value.trim().toLowerCase() === CONFIRMATION)
+
+const banks = useTemplateRef<{ refresh: () => Promise<unknown> }>('banks')
+defineExpose({ refresh: () => banks.value?.refresh() ?? Promise.resolve() })
+
+const downloading = ref(false)
+/** What came of the last download, when there's no file to show for it. */
+const downloadNote = ref('')
+
+async function downloadTransactions() {
+  if (downloading.value) return
+  downloading.value = true
+  downloadNote.value = ''
+  try {
+    const [transactions, accounts] = await Promise.all([getAllTransactions(), getAccounts()])
+    if (transactions.length) await saveCsv(transactionsCsv(transactions, accounts))
+    else downloadNote.value = 'There are no transactions to download yet.'
+  } catch {
+    downloadNote.value = 'We couldn’t get your transactions. Try again.'
+  } finally {
+    downloading.value = false
+  }
+}
 
 function openDialog() {
   typed.value = ''
@@ -51,37 +77,79 @@ async function deleteAccount() {
     <main class="settings-page page-scroller" aria-labelledby="settings-heading">
       <PageHeader title="Settings" heading-id="settings-heading" back />
 
-      <section class="panel settings-card" aria-labelledby="account-heading">
-        <h2 id="account-heading" class="card-title">Your account</h2>
-        <div class="setting-row">
-          <div class="setting-text">
-            <span class="setting-name">Email</span>
-            <span class="setting-detail">{{ email || 'No email on file' }}</span>
-          </div>
-          <Button label="Sign out" size="small" severity="secondary" outlined @click="signOut" />
-        </div>
-        <div class="setting-row">
-          <div class="setting-text">
-            <span class="setting-name">Delete account</span>
-            <span class="setting-detail">
-              Disconnects your banks and permanently deletes your data.
-            </span>
-          </div>
-          <Button
-            label="Delete…"
-            size="small"
-            severity="danger"
-            outlined
-            aria-haspopup="dialog"
-            @click="openDialog"
-          />
-        </div>
-      </section>
+      <div class="settings">
+        <ConnectedBanks ref="banks" />
 
-      <nav class="legal-links" aria-label="Legal">
-        <RouterLink to="/privacy" class="hit-area">Privacy policy</RouterLink>
-        <RouterLink to="/terms" class="hit-area">Terms of service</RouterLink>
-      </nav>
+        <section class="group" aria-labelledby="account-heading">
+          <h2 id="account-heading" class="card-title">Your account</h2>
+          <div class="panel settings-card">
+            <div class="setting-row">
+              <div class="setting-text">
+                <span class="setting-name">Email</span>
+                <span class="setting-detail">{{ email || 'No email on file' }}</span>
+              </div>
+              <Button
+                label="Sign out"
+                size="small"
+                severity="secondary"
+                outlined
+                @click="signOut"
+              />
+            </div>
+          </div>
+        </section>
+
+        <section class="group" aria-labelledby="data-heading">
+          <h2 id="data-heading" class="card-title">Your data</h2>
+          <div class="panel settings-card">
+            <div class="setting-row">
+              <div class="setting-text">
+                <span class="setting-name">Download transactions</span>
+                <span class="setting-detail" role="status">
+                  {{ downloadNote || 'A spreadsheet file (CSV)' }}
+                </span>
+              </div>
+              <Button
+                label="Download"
+                aria-label="Download transactions"
+                size="small"
+                severity="secondary"
+                outlined
+                :loading="downloading"
+                :disabled="downloading"
+                @click="downloadTransactions"
+              />
+            </div>
+            <RouterLink to="/privacy" class="setting-row setting-link">
+              Privacy policy
+              <ChevronRight :size="16" :stroke-width="1.75" aria-hidden="true" />
+            </RouterLink>
+            <RouterLink to="/terms" class="setting-row setting-link">
+              Terms of service
+              <ChevronRight :size="16" :stroke-width="1.75" aria-hidden="true" />
+            </RouterLink>
+          </div>
+        </section>
+
+        <div class="panel settings-card">
+          <div class="setting-row">
+            <div class="setting-text">
+              <span class="setting-name">Delete account</span>
+              <span class="setting-detail">
+                Disconnects your banks and permanently deletes your data.
+              </span>
+            </div>
+            <Button
+              label="Delete…"
+              size="small"
+              severity="danger"
+              outlined
+              aria-haspopup="dialog"
+              @click="openDialog"
+            />
+          </div>
+        </div>
+      </div>
     </main>
 
     <AppDialog
@@ -140,13 +208,20 @@ async function deleteAccount() {
   overflow: auto;
 }
 
-.settings-card {
+.settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2rem;
   width: min(100%, 40rem);
-  padding: 1.125rem 1.25rem 0.25rem;
 }
 
-.card-title {
-  padding-bottom: 0.5rem;
+.group {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.settings-card {
+  padding: 0 1.25rem;
 }
 
 .setting-row {
@@ -154,8 +229,31 @@ async function deleteAccount() {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding: 0.875rem 0;
+  min-height: 3.75rem;
+  padding: 0.625rem 0;
+}
+
+.setting-row + .setting-row {
   border-top: 1px solid var(--app-divider);
+}
+
+.setting-link {
+  min-height: 3rem;
+  color: var(--app-text);
+  font-size: var(--text-base);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.setting-link svg {
+  flex: none;
+  color: var(--app-text-secondary);
+  transition: translate 120ms ease;
+}
+
+.setting-link:hover svg {
+  color: var(--app-text);
+  translate: 2px 0;
 }
 
 .setting-text {
@@ -172,26 +270,13 @@ async function deleteAccount() {
 .setting-detail {
   overflow: hidden;
   color: var(--app-text-secondary);
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
 }
 
 .setting-row :deep(.p-button) {
   flex: none;
   white-space: nowrap;
-}
-
-.legal-links {
-  display: flex;
-  gap: 1.25rem;
-  font-size: var(--text-sm);
-}
-
-.legal-links a {
-  color: var(--app-text-secondary);
-}
-
-.legal-links a:hover {
-  color: var(--app-text);
 }
 
 .delete-form {

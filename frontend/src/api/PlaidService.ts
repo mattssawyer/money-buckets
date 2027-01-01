@@ -3,6 +3,8 @@ import type { SpendingPlanBucket } from './SpendingPlanService'
 
 export interface PlaidAccount {
   account_id: string
+  /** The bank connection it came through. */
+  item_id?: string
   balances: {
     available: number | null
     current: number | null
@@ -289,6 +291,12 @@ export async function getTransactions(limit = 25, accountId?: string): Promise<P
     },
   )
 
+  return data.transactions
+}
+
+/** Every transaction in the tracked accounts, newest first. */
+export async function getAllTransactions(): Promise<PlaidTransaction[]> {
+  const { data } = await apiClient.get<TransactionPage>('/plaid/transactions/all')
   return data.transactions
 }
 

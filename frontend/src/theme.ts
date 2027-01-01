@@ -45,6 +45,14 @@ export default definePreset(Aura, {
           hoverColor: '{text.color}',
           activeColor: '{text.color}',
         },
+        danger: {
+          background: 'var(--app-danger)',
+          hoverBackground: 'color-mix(in srgb, var(--app-danger), black 10%)',
+          activeBackground: 'color-mix(in srgb, var(--app-danger), black 20%)',
+          borderColor: 'var(--app-danger)',
+          hoverBorderColor: 'color-mix(in srgb, var(--app-danger), black 10%)',
+          activeBorderColor: 'color-mix(in srgb, var(--app-danger), black 20%)',
+        },
       },
       outlined: {
         secondary: {

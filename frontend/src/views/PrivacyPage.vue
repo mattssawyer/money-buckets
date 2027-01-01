@@ -84,8 +84,8 @@ import { CONTACT_EMAIL, PLAID_PRIVACY_URL, UPDATED } from '../legal/legal'
     <p>We keep your data while you have an account.</p>
     <ul>
       <li>
-        <strong>Removing a bank</strong> disconnects it at Plaid and deletes its transactions and
-        recurring payments. Its account names and balance history stay so your net worth history
+        <strong>Disconnecting a bank</strong> in Settings removes it at Plaid and deletes its
+        transactions and recurring payments. Its account names and balance history stay so your net worth history
         still adds up.
       </li>
       <li>
@@ -95,8 +95,9 @@ import { CONTACT_EMAIL, PLAID_PRIVACY_URL, UPDATED } from '../legal/legal'
       </li>
     </ul>
     <p>
-      You can also email <a :href="`mailto:${CONTACT_EMAIL}`">{{ CONTACT_EMAIL }}</a> to ask for a
-      copy of your data, to correct it, or to have it deleted.
+      You can download your transactions in Settings. You can also email
+      <a :href="`mailto:${CONTACT_EMAIL}`">{{ CONTACT_EMAIL }}</a> to ask for a
+      copy of the rest of your data, to correct it, or to have it deleted.
     </p>
 
     <h2>Children</h2>
