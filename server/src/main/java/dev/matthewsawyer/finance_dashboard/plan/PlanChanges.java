@@ -1,6 +1,8 @@
 package dev.matthewsawyer.finance_dashboard.plan;
 
 import dev.matthewsawyer.finance_dashboard.model.PlanBillSeen;
+import dev.matthewsawyer.finance_dashboard.model.RecurringFrequency;
+import dev.matthewsawyer.finance_dashboard.model.RecurringMerchant;
 import dev.matthewsawyer.finance_dashboard.model.SpendingPlan;
 import dev.matthewsawyer.finance_dashboard.model.SpendingPlanBucket;
 import dev.matthewsawyer.finance_dashboard.model.SpendingPlanItem;
@@ -18,6 +20,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -30,6 +33,9 @@ import java.util.UUID;
  * Keeps a saved plan up with the recurring payments it was filled in from. The saved amounts
  * always win: a bill that appears, changes price or ends is suggested, and the plan changes only
  * when the user accepts. One they turn down stays quiet until its amount changes again.
+ *
+ * <p>It would rather miss a change than bring up one that isn't real: small moves don't count,
+ * and an amount that recent charges don't back up isn't suggested.
  */
 @Service
 public class PlanChanges {
@@ -41,6 +47,7 @@ public class PlanChanges {
     static final String REST_OF_LINE = "Other";
 
     private static final BigDecimal SMALLEST_CHANGE = BigDecimal.ONE;
+    private static final BigDecimal SMALLEST_PERCENT = BigDecimal.TEN;
 
     private final SpendingPlanRepository planRepository;
     private final PlanBillSeenRepository seenRepository;
@@ -190,7 +197,7 @@ public class PlanChanges {
             boolean is = now.containsKey(id);
             boolean changed = was && is && !same(before.bills().get(id), now.get(id));
             if (was != is || changed || (!is && offered.contains(id))) {
-                state.settle(id, PlanSuggestions.monthlyAmount(payment));
+                state.settle(id, state.monthlyAmount(payment));
             }
         }
         if (!before.existed() || !same(before.takeHome(), plan.getTakeHome())) {
@@ -217,17 +224,17 @@ public class PlanChanges {
         return a == null || b == null ? a == b : a.compareTo(b) == 0;
     }
 
-    /** Whether an amount moved enough to mention: by a dollar and by 1%. */
+    /** Whether an amount moved enough to mention: by a dollar and by 10%. */
     static boolean moved(BigDecimal from, BigDecimal to) {
         if (from == null || to == null) {
             return from != to;
         }
         BigDecimal difference = from.subtract(to).abs();
         return difference.compareTo(SMALLEST_CHANGE) >= 0
-                && difference.multiply(BigDecimal.valueOf(100)).compareTo(from.abs()) >= 0;
+                && difference.multiply(BigDecimal.valueOf(100)).compareTo(from.abs().multiply(SMALLEST_PERCENT)) >= 0;
     }
 
-    /** Where a payment is on the plan; no item when it's a line of its own by the same name. */
+    /** Where a payment is on the plan; no item when it's part of a line's own amount. */
     private record Place(SpendingPlanLine line, SpendingPlanItem item) {
     }
 
@@ -238,6 +245,7 @@ public class PlanChanges {
         private final SpendingPlan plan;
         private final List<RecurringPayment> counting;
         private final Set<String> steady;
+        private final Map<RecurringMerchant, RecurringFrequency> paidLately;
         private final Map<String, PlanBillSeen> seen = new HashMap<>();
 
         State(UUID userId, SpendingPlan plan) {
@@ -245,6 +253,7 @@ public class PlanChanges {
             this.plan = plan;
             this.counting = recurringPayments.counted(userId).payments();
             this.steady = recurringPayments.steady(userId, counting);
+            this.paidLately = recurringPayments.paidLately(userId, counting);
             seenRepository.findAllByUserId(userId).forEach(each -> seen.put(each.getStreamId(), each));
         }
 
@@ -257,9 +266,12 @@ public class PlanChanges {
                 Place place = places.get(payment.streamId());
                 if (place != null) {
                     onPlan.add(new OnPlan(payment.streamId(), place.line().getBucket(), place.line().getName()));
-                    amount(payment, place).ifPresent(changes::add);
-                } else if (PlanSuggestions.isBill(payment) && isNews(payment, payment.streamId())) {
-                    changes.add(add(payment));
+                    if (isFirst(payment, places)) {
+                        amount(payment, place, places).ifPresent(changes::add);
+                    }
+                } else if (PlanSuggestions.isBill(payment) && isFirst(payment, places)
+                        && isNews(together(payment, places))) {
+                    changes.add(add(payment, places));
                 }
             }
             changes.addAll(ended(places));
@@ -272,7 +284,8 @@ public class PlanChanges {
         /**
          * Where each payment is on the plan: by its stream id, by the id it had before Plaid
          * detected it, or by name. A bank connected again sends its bills under new ids, and the
-         * user may have typed a bill in themselves.
+         * user may have typed a bill in themselves. Failing that, it's with another payment to
+         * the same payee, or part of what its line already sets aside.
          */
         private Map<String, Place> places() {
             Map<String, Place> places = new HashMap<>();
@@ -293,7 +306,93 @@ public class PlanChanges {
                     });
                 }
             }
+            for (RecurringPayment payment : counting) {
+                if (PlanSuggestions.isBill(payment) && !places.containsKey(payment.streamId())) {
+                    counting.stream()
+                            .filter(other -> places.containsKey(other.streamId()) && isSameBill(payment, other))
+                            .findFirst()
+                            .ifPresent(other -> places.put(payment.streamId(), places.get(other.streamId())));
+                }
+            }
+            Map<String, Place> covered = new HashMap<>();
+            for (RecurringPayment payment : counting) {
+                if (PlanSuggestions.isBill(payment) && !places.containsKey(payment.streamId())) {
+                    ownAmount(payment)
+                            .filter(line -> line.getAmount().compareTo(monthlyAmount(together(payment, places))) >= 0)
+                            .ifPresent(line -> covered.put(payment.streamId(), new Place(line, null)));
+                }
+            }
+            places.putAll(covered);
             return places;
+        }
+
+        /** The line a bill belongs on, when the user gave it an amount of its own. */
+        private Optional<SpendingPlanLine> ownAmount(RecurringPayment payment) {
+            return PlanSuggestions.isOnALine(payment)
+                    ? line(payment.planBucket(), payment.planLine())
+                            .filter(line -> line.getItems().isEmpty() && line.getAmount() != null
+                                    && line.getAmount().signum() > 0)
+                    : Optional.empty();
+        }
+
+        /** Plaid can report one bill paid twice a month as two monthly ones. */
+        private static boolean isSameBill(RecurringPayment a, RecurringPayment b) {
+            return a.streamId().equals(b.streamId()) || a.payee() != null && a.payee().equals(b.payee())
+                    && PlanSuggestions.item(a).name().equalsIgnoreCase(PlanSuggestions.item(b).name());
+        }
+
+        /**
+         * The payments that are one bill with this one, always in the same order: those at the
+         * same place on the plan, or those to the same payee that aren't on it.
+         */
+        private List<RecurringPayment> together(RecurringPayment payment, Map<String, Place> places) {
+            Place place = places.get(payment.streamId());
+            return counting.stream()
+                    .filter(other -> place == null
+                            ? PlanSuggestions.isBill(other) && !places.containsKey(other.streamId())
+                                    && isSameBill(payment, other)
+                            : other.streamId().equals(payment.streamId())
+                                    || place.item() != null && places.containsKey(other.streamId())
+                                    && places.get(other.streamId()).item() == place.item())
+                    // The one the plan has by its id leads, so that's the id the change goes by.
+                    .sorted(Comparator.comparing((RecurringPayment other) -> place == null || place.item() == null
+                                    || !isIdOf(place.item().getStreamId(), other))
+                            .thenComparing(RecurringPayment::streamId))
+                    .toList();
+        }
+
+        private boolean isFirst(RecurringPayment payment, Map<String, Place> places) {
+            return together(payment, places).get(0).streamId().equals(payment.streamId());
+        }
+
+        private static BigDecimal monthlyAmount(List<RecurringPayment> together) {
+            return together.stream()
+                    .map(PlanSuggestions::monthlyAmount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+        }
+
+        /** What a payment comes to in a month, with the others that are one bill with it. */
+        BigDecimal monthlyAmount(RecurringPayment payment) {
+            return monthlyAmount(together(payment, places()));
+        }
+
+        private boolean isSteady(List<RecurringPayment> payments) {
+            return payments.stream().allMatch(payment -> steady.contains(payment.streamId()));
+        }
+
+        /** Whether recent charges show these payments coming to what they're said to in a month. */
+        private boolean isBackedUp(List<RecurringPayment> payments) {
+            Map<Object, BigDecimal> charged = new HashMap<>();
+            for (RecurringPayment payment : payments) {
+                RecurringFrequency lately = payment.payee() == null ? null : paidLately.get(payment.payee());
+                if (lately == null) {
+                    charged.merge(payment.streamId(), PlanSuggestions.monthlyAmount(payment), BigDecimal::add);
+                } else {
+                    // Its dates already cover every payment to the payee.
+                    charged.put(payment.payee(), PlanSuggestions.monthlyAmount(payment, lately.name()));
+                }
+            }
+            return !moved(charged.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add), monthlyAmount(payments));
         }
 
         private Optional<Place> find(RecurringPayment payment, Set<SpendingPlanItem> taken, boolean byName) {
@@ -320,18 +419,23 @@ public class PlanChanges {
                     && streamId.equals(RecurringCandidate.streamId(payment.kind(), payment.merchantKey())));
         }
 
-        /** Whether a payment's amount hasn't been settled yet, or has moved since it was. */
-        private boolean isNews(RecurringPayment payment, String id) {
-            PlanBillSeen settled = seen.get(id);
-            return settled == null || settled.getMonthlyAmount() == null
-                    || steady.contains(payment.streamId())
-                    && moved(settled.getMonthlyAmount(), PlanSuggestions.monthlyAmount(payment));
+        /** Whether a bill's amount hasn't been settled yet, or has moved since it was. */
+        private boolean isNews(List<RecurringPayment> together) {
+            BigDecimal settled = together.stream()
+                    .map(payment -> seen.get(payment.streamId()))
+                    .filter(each -> each != null && each.getMonthlyAmount() != null)
+                    .map(PlanBillSeen::getMonthlyAmount)
+                    .findFirst()
+                    .orElse(null);
+            return settled == null
+                    || isSteady(together) && isBackedUp(together) && moved(settled, monthlyAmount(together));
         }
 
-        private Optional<Change> amount(RecurringPayment payment, Place place) {
-            BigDecimal now = PlanSuggestions.monthlyAmount(payment);
-            if (place.item() == null || !steady.contains(payment.streamId())
-                    || !moved(place.item().getAmount(), now) || !isNews(payment, payment.streamId())) {
+        private Optional<Change> amount(RecurringPayment payment, Place place, Map<String, Place> places) {
+            List<RecurringPayment> together = together(payment, places);
+            BigDecimal now = monthlyAmount(together);
+            if (place.item() == null || !moved(place.item().getAmount(), now)
+                    || !isSteady(together) || !isBackedUp(together) || !isNews(together)) {
                 return Optional.empty();
             }
             return Optional.of(new Change(payment.streamId(), Type.AMOUNT, PlanSuggestions.item(payment).name(),
@@ -339,16 +443,12 @@ public class PlanChanges {
                     payment.category(), payment.categoryDetailed()));
         }
 
-        private Change add(RecurringPayment payment) {
+        private Change add(RecurringPayment payment, Map<String, Place> places) {
             boolean placed = PlanSuggestions.isOnALine(payment);
-            BigDecimal lineAmount = placed ? line(payment.planBucket(), payment.planLine())
-                    .filter(line -> line.getItems().isEmpty())
-                    .map(SpendingPlanLine::getAmount)
-                    .filter(amount -> amount.signum() > 0)
-                    .orElse(null) : null;
+            BigDecimal lineAmount = ownAmount(payment).map(SpendingPlanLine::getAmount).orElse(null);
             return new Change(payment.streamId(), Type.ADD, PlanSuggestions.item(payment).name(),
                     placed ? payment.planBucket() : null, placed ? payment.planLine() : null,
-                    PlanSuggestions.monthlyAmount(payment), null, lineAmount, null,
+                    monthlyAmount(together(payment, places)), null, lineAmount, null,
                     payment.category(), payment.categoryDetailed());
         }
 
@@ -383,7 +483,7 @@ public class PlanChanges {
             BigDecimal now = PlanSuggestions.takeHome(counting);
             BigDecimal planned = plan.getTakeHome();
             PlanBillSeen settled = seen.get(TAKE_HOME);
-            boolean allSteady = paychecks.stream().allMatch(payment -> steady.contains(payment.streamId()));
+            boolean allSteady = isSteady(paychecks) && isBackedUp(paychecks);
             if (now == null || planned != null && !allSteady || !moved(planned, now)
                     || settled != null && !(allSteady && moved(settled.getMonthlyAmount(), now))) {
                 return Optional.empty();
@@ -415,7 +515,7 @@ public class PlanChanges {
                     .filter(payment -> payment.streamId().equals(id) && PlanSuggestions.isBill(payment)
                             && !places.containsKey(id))
                     .findFirst()
-                    .map(this::add);
+                    .map(payment -> add(payment, places));
         }
 
         /** Returns false when the bill has no line to go on. */

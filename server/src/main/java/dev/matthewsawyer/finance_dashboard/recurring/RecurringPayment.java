@@ -1,6 +1,7 @@
 package dev.matthewsawyer.finance_dashboard.recurring;
 
 import dev.matthewsawyer.finance_dashboard.model.RecurringKind;
+import dev.matthewsawyer.finance_dashboard.model.RecurringMerchant;
 import dev.matthewsawyer.finance_dashboard.model.SpendingPlanBucket;
 
 import java.math.BigDecimal;
@@ -43,5 +44,10 @@ public record RecurringPayment(
         DETECTED,
         /** A recurring candidate the user said repeats. */
         CONFIRMED
+    }
+
+    /** Who is paid, or null when Plaid named nobody. */
+    public RecurringMerchant payee() {
+        return kind == null || merchantKey == null ? null : new RecurringMerchant(kind, merchantKey);
     }
 }

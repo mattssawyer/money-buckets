@@ -3,6 +3,7 @@ package dev.matthewsawyer.finance_dashboard.recurring;
 import dev.matthewsawyer.finance_dashboard.model.PlaidRecurringStream;
 import dev.matthewsawyer.finance_dashboard.model.PlaidTransaction;
 import dev.matthewsawyer.finance_dashboard.model.RecurringAnswer;
+import dev.matthewsawyer.finance_dashboard.model.RecurringFrequency;
 import dev.matthewsawyer.finance_dashboard.model.RecurringKind;
 import dev.matthewsawyer.finance_dashboard.model.RecurringMerchant;
 import dev.matthewsawyer.finance_dashboard.model.RecurringPayee;
@@ -29,6 +30,10 @@ import java.util.UUID;
  */
 @Service
 public class RecurringPayments {
+
+    /** Charges that show how often a payee is paid lately, rather than years ago. */
+    private static final int RECENT_CHARGES = 4;
+    private static final int CHARGES_TO_TELL = 3;
 
     private final PlaidRecurringStreamRepository streamRepository;
     private final TrackedAccounts trackedAccounts;
@@ -197,9 +202,51 @@ public class RecurringPayments {
         return before.size() > 1 && isClose(before.get(0), before.get(1));
     }
 
+    /**
+     * How often each payee has really been paid lately, by the dates of its last few charges
+     * near the payment's amount. Plaid can report pay that comes twice a month as two monthly
+     * streams, and then lose one of them, which looks like half the pay. A payee with too few
+     * charges to tell, or whose frequency the user set, isn't here.
+     */
+    public Map<RecurringMerchant, RecurringFrequency> paidLately(UUID userId, List<RecurringPayment> payments) {
+        Map<String, Integer> shares = trackedAccounts.shares(userId, null);
+        if (shares.isEmpty() || payments.isEmpty()) {
+            return Map.of();
+        }
+        Map<RecurringMerchant, List<PlaidTransaction>> charges = payees.charges(userId, shares.keySet());
+        Map<RecurringMerchant, RecurringFrequency> lately = new HashMap<>();
+        for (RecurringPayment payment : payments) {
+            RecurringMerchant payee = payment.payee();
+            if (payee == null || payment.frequencySet()) {
+                continue;
+            }
+            RecurringFrequency frequency = lately(payment.amount(), charges.getOrDefault(payee, List.of()));
+            if (frequency != null) {
+                lately.put(payee, frequency);
+            }
+        }
+        return lately;
+    }
+
+    /** @param charges the payee's, newest first */
+    static RecurringFrequency lately(BigDecimal amount, List<PlaidTransaction> charges) {
+        List<LocalDate> dates = charges.stream()
+                .filter(charge -> isWithin(10, charge.getAmount(), amount))
+                .map(PlaidTransaction::getTransactionDate)
+                .distinct()
+                .limit(RECENT_CHARGES)
+                .toList();
+        return dates.size() < CHARGES_TO_TELL ? null : RecurringCandidates.frequency(dates, null);
+    }
+
     /** Within 1%, since pay can differ by a few cents. */
     private static boolean isClose(BigDecimal a, BigDecimal b) {
-        return a.subtract(b).abs().multiply(BigDecimal.valueOf(100)).compareTo(b.abs()) <= 0;
+        return isWithin(1, a, b);
+    }
+
+    private static boolean isWithin(int percent, BigDecimal a, BigDecimal b) {
+        return a.subtract(b).abs().multiply(BigDecimal.valueOf(100))
+                .compareTo(b.abs().multiply(BigDecimal.valueOf(percent))) <= 0;
     }
 
     private static RecurringPayment from(Detected detected) {
