@@ -115,7 +115,7 @@ describe('auth', () => {
     expect((await loadAuth()).mightBeSignedIn()).toBe(true)
 
     window.history.replaceState({}, '', '/')
-    window.localStorage.setItem('workos:refresh-token', 'token')
+    window.localStorage.setItem('workos:refresh-token:client_123', 'token')
     expect((await loadAuth()).mightBeSignedIn()).toBe(true)
     window.localStorage.clear()
   })
