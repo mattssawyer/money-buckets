@@ -105,9 +105,14 @@ public record PlanSuggestions(BigDecimal takeHome, List<Line> lines, List<Recurr
      * counts once a month.
      */
     public static BigDecimal monthlyAmount(RecurringPayment payment) {
+        return monthlyAmount(payment, payment.frequency());
+    }
+
+    /** As {@link #monthlyAmount(RecurringPayment)}, if it were paid as often as {@code frequency}. */
+    static BigDecimal monthlyAmount(RecurringPayment payment, String frequency) {
         BigDecimal yours = TrackedAccounts.share(payment.amount(), payment.sharePercent()).abs();
-        BigDecimal[] perMonth = payment.frequency() == null ? fraction(1, 1)
-                : PER_MONTH.getOrDefault(payment.frequency(), fraction(1, 1));
+        BigDecimal[] perMonth = frequency == null ? fraction(1, 1)
+                : PER_MONTH.getOrDefault(frequency, fraction(1, 1));
         return yours.multiply(perMonth[0]).divide(perMonth[1], 2, RoundingMode.HALF_UP);
     }
 

@@ -1,12 +1,18 @@
 package dev.matthewsawyer.finance_dashboard.recurring;
 
+import dev.matthewsawyer.finance_dashboard.model.PlaidTransaction;
+import dev.matthewsawyer.finance_dashboard.model.RecurringFrequency;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RecurringPaymentsTests {
@@ -32,6 +38,35 @@ class RecurringPaymentsTests {
         assertFalse(steady("55", "55"));
         assertFalse(steady("55", "55", "40"));
         assertFalse(steady("55"));
+    }
+
+    @Test
+    void seesPayThatComesTwiceAMonthInItsDates() {
+        assertEquals(RecurringFrequency.SEMI_MONTHLY, lately("-2279.61",
+                charge("-2279.61", "2026-12-31"), charge("-2276.89", "2026-12-15"),
+                charge("-2276.89", "2026-11-30"), charge("-2276.89", "2026-11-13")));
+    }
+
+    @Test
+    void goesByTheLastFewChargesNearTheAmount() {
+        // It used to come twice a month, and a bonus isn't a paycheck.
+        assertEquals(RecurringFrequency.MONTHLY, lately("-2300",
+                charge("-2300", "2026-12-31"), charge("-900", "2026-12-18"), charge("-2300", "2026-11-30"),
+                charge("-2300", "2026-10-31"), charge("-2300", "2026-09-30"), charge("-2300", "2026-09-15")));
+    }
+
+    @Test
+    void cannotTellHowOftenFromTwoCharges() {
+        assertNull(lately("64", charge("64", "2026-12-15"), charge("64", "2026-11-30")));
+    }
+
+    private static RecurringFrequency lately(String amount, PlaidTransaction... charges) {
+        return RecurringPayments.lately(new BigDecimal(amount), List.of(charges));
+    }
+
+    private static PlaidTransaction charge(String amount, String date) {
+        return new PlaidTransaction(
+                date, "item", UUID.randomUUID(), "checking", new BigDecimal(amount), LocalDate.parse(date));
     }
 
     private static boolean steady(String amount, String... charged) {

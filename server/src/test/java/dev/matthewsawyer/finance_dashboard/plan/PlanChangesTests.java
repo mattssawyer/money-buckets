@@ -1,6 +1,8 @@
 package dev.matthewsawyer.finance_dashboard.plan;
 
+import dev.matthewsawyer.finance_dashboard.model.RecurringFrequency;
 import dev.matthewsawyer.finance_dashboard.model.RecurringKind;
+import dev.matthewsawyer.finance_dashboard.model.RecurringMerchant;
 import dev.matthewsawyer.finance_dashboard.model.SpendingPlan;
 import dev.matthewsawyer.finance_dashboard.model.SpendingPlanBucket;
 import dev.matthewsawyer.finance_dashboard.model.SpendingPlanItem;
@@ -111,14 +113,23 @@ class PlanChangesTests {
     }
 
     @Test
-    void addsABillOutOfWhatItsLineAlreadyHas() {
+    void leavesABillAloneWhenItsLineAlreadyCoversIt() {
         steadily(netflix("17.99"), verizon("verizon", "55"), pay("2500"));
+        assertEquals(List.of(), changes());
+        assertTrue(planChanges.find(userId).orElseThrow().onPlan()
+                .contains(new PlanChanges.OnPlan("verizon", FIXED, "Phone")));
 
+        steadily(netflix("17.99"), verizon("verizon", "75"), pay("2500"));
         Change change = onlyChange();
         assertEquals(Type.ADD, change.type());
-        assertEquals("Phone", change.line());
         assertAmount("60", change.lineAmount());
-        accept(change);
+    }
+
+    @Test
+    void addsABillOutOfWhatTheLineTheUserPicksAlreadyHas() {
+        steadily(netflix("17.99"), bill("verizon", "Verizon", "55", null), pay("2500"));
+        planChanges.answer(userId, List.of(new Answer("verizon", Type.ADD, true, null, FIXED, "Phone")));
+        reload();
 
         assertEquals(List.of("Verizon 55.00", "Other 5.00"), describe("Phone"));
         assertEquals(List.of(), changes());
@@ -128,6 +139,85 @@ class PlanChangesTests {
         assertEquals(List.of(), describe("Phone"));
         assertAmount("60", lineNamed("Phone").getAmount());
         assertEquals(Type.ADD, onlyChange().type());
+    }
+
+    @Test
+    void staysQuietAboutSmallChanges() {
+        plan("4553.78", line("Rent/mortgage", null, item("Sterling Group", "777.46", "rent")));
+        steadily(bill("rent", "Sterling Group", "735.02", "Rent/mortgage"), pay("2350"));
+
+        assertEquals(List.of(), changes());
+    }
+
+    @Test
+    void addsUpABillPlaidSplitsInTwo() {
+        plan("5000", line("Insurance", null, item("Insurance Vault", "128", "vault-1")));
+        steadily(bill("vault-2", "Insurance Vault", "64", "Insurance"),
+                bill("vault-1", "Insurance Vault", "64", "Insurance"), pay("2500"));
+        assertEquals(List.of(), changes());
+        assertEquals(2, planChanges.find(userId).orElseThrow().onPlan().size());
+
+        steadily(bill("vault-2", "Insurance Vault", "80", "Insurance"),
+                bill("vault-1", "Insurance Vault", "80", "Insurance"), pay("2500"));
+        Change change = onlyChange();
+        assertEquals("vault-1", change.id());
+        assertAmount("160", change.amount());
+        accept(change);
+        assertEquals(List.of(), changes());
+        assertEquals(List.of("Insurance Vault 160.00"), describe("Insurance"));
+    }
+
+    @Test
+    void suggestsABillPlaidSplitsInTwoOnce() {
+        RecurringPayment first = bill("joint-1", "To Joint Checking", "700", null);
+        RecurringPayment second = bill("joint-2", "To Joint Checking", "700", null);
+        steadily(netflix("17.99"), second, first, pay("2500"));
+
+        Change change = onlyChange();
+        assertEquals("joint-1", change.id());
+        assertAmount("1400", change.amount());
+        ignore(change);
+        assertEquals(List.of(), changes());
+
+        // Their order goes by what's due next, so it changes through the month.
+        steadily(netflix("17.99"), first, second, pay("2500"));
+        assertEquals(List.of(), changes());
+    }
+
+    @Test
+    void keepsPaymentsToOnePayeeApartWhenThePlanDoes() {
+        plan("5000", line("Subscriptions", null, item("Apple", "9.99", "apple-1"), item("Apple", "2.99", "apple-2")));
+        steadily(bill("apple-1", "Apple", "9.99", "Subscriptions"),
+                bill("apple-2", "Apple", "4.99", "Subscriptions"), pay("2500"));
+
+        Change change = onlyChange();
+        assertEquals("apple-2", change.id());
+        assertAmount("4.99", change.amount());
+    }
+
+    @Test
+    void savingThePlanSettlesASplitBillAsOne() {
+        steadily(netflix("17.99"), bill("joint-1", "To Joint Checking", "700", null),
+                bill("joint-2", "To Joint Checking", "700", null), pay("2500"));
+
+        planChanges.planSaved(userId, PlanChanges.Before.of(plan()), List.of("joint-1", "joint-2"));
+
+        assertEquals(List.of(), changes());
+    }
+
+    @Test
+    void doesNotHalvePayThatStillComesTwiceAMonth() {
+        // Plaid called pay monthly, or lost one of its two streams. The deposits say otherwise.
+        plan("4553.78", line("Phone", "60"));
+        steadily(payment("pay", "Acme Payroll", new BigDecimal("-2279.61"), "MONTHLY", null));
+        when(recurringPayments.paidLately(eq(userId), any())).thenReturn(Map.of(
+                new RecurringMerchant(RecurringKind.PAYCHECK, "acme payroll"), RecurringFrequency.SEMI_MONTHLY));
+        assertEquals(List.of(), changes());
+
+        // Once the deposits really are monthly, it's a change.
+        when(recurringPayments.paidLately(eq(userId), any())).thenReturn(Map.of(
+                new RecurringMerchant(RecurringKind.PAYCHECK, "acme payroll"), RecurringFrequency.MONTHLY));
+        assertAmount("2279.61", onlyChange().amount());
     }
 
     @Test
@@ -158,13 +248,13 @@ class PlanChangesTests {
 
     @Test
     void canStillAddABillThatWasIgnored() {
-        steadily(netflix("17.99"), verizon("verizon", "55"), pay("2500"));
+        steadily(netflix("17.99"), verizon("verizon", "75"), pay("2500"));
         ignore(onlyChange());
         assertEquals(List.of(), changes());
 
         planChanges.answer(userId, List.of(new Answer("verizon", Type.ADD, true, null, null, null)));
         reload();
-        assertEquals(2, items("Phone").size());
+        assertEquals(List.of("Verizon 75.00"), describe("Phone"));
     }
 
     @Test
@@ -207,19 +297,19 @@ class PlanChangesTests {
 
     @Test
     void suggestsNewPay() {
-        steadily(netflix("17.99"), pay("2600"));
+        steadily(netflix("17.99"), pay("2800"));
         Change change = onlyChange();
         assertEquals(PlanChanges.TAKE_HOME, change.id());
-        assertAmount("5200", change.amount());
+        assertAmount("5600", change.amount());
 
         accept(change);
-        assertAmount("5200", plan().getTakeHome());
+        assertAmount("5600", plan().getTakeHome());
         assertEquals(List.of(), changes());
     }
 
     @Test
     void appliesAllAnswersOrNone() {
-        steadily(netflix("19.99"), pay("2600"));
+        steadily(netflix("19.99"), pay("2800"));
 
         assertThrows(PlanChanges.OutdatedChangeException.class, () -> planChanges.answer(userId, List.of(
                 new Answer("netflix", Type.AMOUNT, true, new BigDecimal("18.99"), null, null))));
@@ -228,7 +318,7 @@ class PlanChangesTests {
 
     @Test
     void savingThePlanSettlesOnlyWhatTheUserDecided() {
-        steadily(netflix("19.99"), verizon("verizon", "55"), bill("gym", "Gym Co", "89", "Gym"), pay("2500"));
+        steadily(netflix("19.99"), verizon("verizon", "75"), bill("gym", "Gym Co", "89", "Gym"), pay("2500"));
         PlanChanges.Before before = PlanChanges.Before.of(plan());
 
         // Gym was offered and left out. Netflix and Verizon weren't touched.
