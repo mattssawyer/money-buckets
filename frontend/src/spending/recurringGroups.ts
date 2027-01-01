@@ -48,9 +48,14 @@ export function recurringGroups(streams: RecurringStream[]): RecurringGroup[] {
 
 function monthlyTotal(streams: RecurringStream[]): number | null {
   // Amounts in different currencies can't be added.
-  const counted = streams.filter((stream) => stream.iso_currency_code === 'USD')
+  const counted = streams.filter(isInDollars)
   if (!counted.length) return null
   return counted.reduce((sum, stream) => sum + monthlyAmount(stream), 0)
+}
+
+/** Plaid doesn't always say the currency. Those are shown as dollars, so they count as dollars. */
+export function isInDollars(stream: RecurringStream): boolean {
+  return (stream.iso_currency_code ?? 'USD') === 'USD'
 }
 
 /** What a payment comes to in a month at the user's share. */

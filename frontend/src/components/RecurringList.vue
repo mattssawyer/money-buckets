@@ -28,7 +28,12 @@ import type {
 import { frequencyLabel, formatStreamAmount, recurringLabel, yourAmount } from '../api/plaidLabels'
 import { formatDay } from '../investments/history'
 import { formatWholeDollars } from '../money'
-import { monthlyAmount, recurringGroups, type RecurringGroup } from '../spending/recurringGroups'
+import {
+  isInDollars,
+  monthlyAmount,
+  recurringGroups,
+  type RecurringGroup,
+} from '../spending/recurringGroups'
 import { formatPlanAmount, roundCents } from '../spendingPlan/money'
 import { answerTo, usePlanChanges } from '../spendingPlan/planChanges'
 import { NARROW_QUERY, PHONE_QUERY, useMediaQuery } from '../useMediaQuery'
@@ -187,7 +192,7 @@ const inPlanText = computed(() => {
   const inPlan = groups.value
     .filter((group) => group.id !== 'pay')
     .flatMap((group) => group.streams)
-    .filter((stream) => stream.iso_currency_code === 'USD' && onPlan.value.has(stream.stream_id))
+    .filter((stream) => isInDollars(stream) && onPlan.value.has(stream.stream_id))
     .reduce((sum, stream) => sum + monthlyAmount(stream), 0)
   if (!inPlan) return 'None of it is in'
   if (roundCents(inPlan) === roundCents(goesOut.value)) return 'All of it is in'
@@ -502,8 +507,23 @@ function planPlace(
   if (stream.category_detailed === CARD_PAYMENT) return undefined
   return {
     line: 'Not in your plan',
-    missing: plan.value.changes.some((change) => change.id === stream.stream_id),
+    missing: plan.value.changes.some(
+      (change) =>
+        change.id === stream.stream_id ||
+        (change.type === 'ADD' &&
+          rows.value.some((row) => row.stream_id === change.id && isSameBill(row, stream))),
+    ),
   }
+}
+
+/** One bill paid twice a month can be two streams, which the plan asks about once. */
+function isSameBill(a: RecurringStream, b: RecurringStream) {
+  return (
+    a.merchant_key != null &&
+    a.merchant_key === b.merchant_key &&
+    a.kind === b.kind &&
+    recurringLabel(a).toLowerCase() === recurringLabel(b).toLowerCase()
+  )
 }
 
 /** The line it would be on, unless that or its group already says so, and the user's part of it. */
