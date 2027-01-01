@@ -152,6 +152,8 @@ const recurringVisible = ref(false)
 // The suggestions the plan was last brought up to date with, so answers given in the recurring
 // dialog can be told apart from bills the user skipped or took off a line.
 let recurringBefore: Promise<PlanSuggestionsResponse | null> | null = null
+// The recurring payments the user had in front of them here. Saving without one turns it down.
+const offered = new Set<string>()
 
 // What the user spends in a month on each line, by its name, for blank lines' default amounts.
 const lineDefaults = ref(new Map<string, number>())
@@ -306,15 +308,7 @@ async function save() {
   saveError.value = ''
   try {
     // The plan follows whichever accounts are tracked, so it isn't tied to one.
-    const saved = await saveSpendingPlan(
-      toSaveRequest(
-        null,
-        takeHome.value,
-        grossPay.value,
-        bufferPercent.value ?? 0,
-        filledPlan.value,
-      ),
-    )
+    const saved = await saveSpendingPlan({ ...planRequest.value, offered_stream_ids: [...offered] })
     emit('saved', fromSaved(saved))
   } catch {
     saveError.value = 'We couldn’t save your plan. Try again.'
@@ -337,6 +331,7 @@ async function loadEstimates() {
     takeHome.value = suggestions.take_home
     setPlan(fromLines(suggestions.lines))
     unplaced.value = suggestions.unplaced
+    for (const payment of suggestions.recurring) offered.add(payment.stream_id)
   } catch {
     takeHome.value = null
     setPlan(defaultPlan())
@@ -396,6 +391,7 @@ async function onRecurringChanged() {
 
   const onPlan = new Set(rows.flatMap((row) => row.items.map((item) => item.streamId)))
   for (const bill of changes.added) {
+    offered.add(bill.stream_id)
     if (onPlan.has(bill.stream_id)) continue
     if (!bill.is_inflow && bill.plan_bucket && bill.plan_line) {
       addBill(BUCKET_IDS[bill.plan_bucket], bill.plan_line, bill)

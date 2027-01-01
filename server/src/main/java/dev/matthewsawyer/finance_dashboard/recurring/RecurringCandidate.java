@@ -41,6 +41,11 @@ public record RecurringCandidate(
      * kind and payee, and hashed so it fits where plans store stream ids.
      */
     public String streamId() {
+        return streamId(kind, merchantKey);
+    }
+
+    /** The made-up stream id a payee has, or had before Plaid detected it. */
+    public static String streamId(RecurringKind kind, String merchantKey) {
         return "candidate-" + UUID.nameUUIDFromBytes((kind + ":" + merchantKey).getBytes(StandardCharsets.UTF_8));
     }
 

@@ -99,6 +99,26 @@ public class SpendingPlan {
         }
     }
 
+    /** Adds a line after the others. */
+    public SpendingPlanLine add(SpendingPlanLine line) {
+        line.attach(this, lines.stream().mapToInt(SpendingPlanLine::getPosition).max().orElse(-1) + 1);
+        lines.add(line);
+        return line;
+    }
+
+    public void remove(SpendingPlanLine line) {
+        lines.remove(line);
+    }
+
+    public void setTakeHome(BigDecimal takeHome) {
+        this.takeHome = takeHome;
+    }
+
+    /** Marks the plan changed, which a change to a line alone doesn't. */
+    public void touch() {
+        this.updatedAt = Instant.now();
+    }
+
     public UUID getId() {
         return id;
     }

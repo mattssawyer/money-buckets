@@ -16,6 +16,7 @@ import {
   getRecurringTransactions,
   getRecurringCandidates,
   answerRecurringCandidate,
+  undoRecurringAnswer,
   correctPayee,
   removeItem,
   type PlaidAccount,
@@ -25,8 +26,10 @@ import {
   type SpendingByBucket,
 } from '../../api/PlaidService'
 import {
+  answerPlanChanges,
   getGuiltFreeLeft,
   getSpendingPlan,
+  undoPlanChange,
   type GuiltFreeLeftResponse,
   type SpendingPlanResponse,
 } from '../../api/SpendingPlanService'
@@ -37,6 +40,9 @@ import { fromSaved } from '../../spendingPlan/savedPlan'
 
 vi.mock('../../api/SpendingPlanService', () => ({
   getSpendingPlan: vi.fn<() => Promise<SpendingPlanResponse | null>>(),
+  answerPlanChanges: vi.fn<typeof answerPlanChanges>(),
+  undoPlanChange: vi.fn<typeof undoPlanChange>(),
+  getPlanChanges: vi.fn<() => Promise<null>>(),
   getGuiltFreeLeft:
     vi.fn<(range: { start: string; end: string }) => Promise<GuiltFreeLeftResponse | null>>(),
 }))
@@ -1653,6 +1659,33 @@ describe('homepage recurring candidates', () => {
     // The template's line breaks collapse to single spaces on screen.
     const meta = wrapper.findAll('.upcoming-meta')[1]?.text().replace(/\s+/g, ' ')
     expect(meta).toBe('Monthly · Confirmed by you · Undo')
+  })
+
+  it('puts a confirmed bill on the plan, and takes it off with Undo', async () => {
+    vi.mocked(getLinkedItemIds).mockResolvedValue(['saved-item'])
+    vi.mocked(getRecurringCandidates).mockResolvedValue([netflix])
+    vi.mocked(answerRecurringCandidate).mockResolvedValue()
+    vi.mocked(undoRecurringAnswer).mockResolvedValue()
+    const nothing = { on_plan: [], changes: [], lines: [] }
+    vi.mocked(answerPlanChanges).mockResolvedValue({
+      ...nothing,
+      on_plan: [{ stream_id: netflix.stream_id, bucket: 'FIXED_COSTS', line: 'Subscriptions' }],
+    })
+    vi.mocked(undoPlanChange).mockResolvedValue(nothing)
+    const wrapper = mountHome()
+    await flushPromises()
+
+    await wrapper.get('[aria-label="Yes, Netflix repeats"]').trigger('click')
+    await flushPromises()
+    expect(answerPlanChanges).toHaveBeenCalledWith([
+      { id: netflix.stream_id, type: 'ADD', accepted: true },
+    ])
+    expect(wrapper.get('.recurring-card').text()).toContain('In your plan under Subscriptions')
+
+    await wrapper.get('[aria-label="Undo confirming Netflix"]').trigger('click')
+    await flushPromises()
+    expect(undoPlanChange).toHaveBeenCalledWith(netflix.stream_id, true)
+    expect(undoRecurringAnswer).toHaveBeenCalled()
   })
 
   it('keeps a payment just confirmed in view when four others come sooner', async () => {

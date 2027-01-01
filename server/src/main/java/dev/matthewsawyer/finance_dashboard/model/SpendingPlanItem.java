@@ -52,6 +52,16 @@ public class SpendingPlanItem {
         this.position = position;
     }
 
+    /** Takes the amount of the recurring payment it stands for, and links it if it wasn't. */
+    public void follow(BigDecimal amount, String streamId) {
+        this.amount = amount;
+        this.streamId = streamId;
+    }
+
+    void moveTo(int position) {
+        this.position = position;
+    }
+
     public UUID getId() {
         return id;
     }

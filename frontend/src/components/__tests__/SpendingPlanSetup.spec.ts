@@ -12,6 +12,7 @@ import {
   saveSpendingPlan,
   type PlanEvaluationResponse,
   type SpendingPlanRequest,
+  type PlanSuggestionsResponse,
 } from '../../api/SpendingPlanService'
 import { formatPlanAmount } from '../../spendingPlan/money'
 import { defaultPlan } from '../../spendingPlan/plan'
@@ -220,6 +221,20 @@ describe('spending plan setup', () => {
     const saved = vi.mocked(saveSpendingPlan).mock.calls[0]?.[0]
     expect(saved?.lines.find((line) => line.name === 'Groceries')?.amount).toBe(600)
     expect(saved?.lines.find((line) => line.name === 'Clothes')?.amount).toBeNull()
+  })
+
+  it('tells the server which bills it offered, so ones left out aren’t suggested again', async () => {
+    const wrapper = mountSetup()
+    await flushPromises()
+    await saveButton(wrapper).trigger('click')
+    await settle()
+
+    const { recurring } = (await vi.mocked(getPlanSuggestions).mock.results[0]!
+      .value) as PlanSuggestionsResponse
+    expect(recurring.length).toBeGreaterThan(0)
+    expect(vi.mocked(saveSpendingPlan).mock.calls[0]?.[0].offered_stream_ids).toEqual(
+      recurring.map((payment) => payment.stream_id),
+    )
   })
 
   it('keeps a default amount when you break the line down', async () => {

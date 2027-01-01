@@ -76,14 +76,28 @@ public record PlanSuggestions(BigDecimal takeHome, List<Line> lines, List<Recurr
      * @param onSavedPlan the stream ids already on the saved plan, so they aren't offered again
      */
     public static PlanSuggestions of(List<RecurringPayment> recurring, Set<String> onSavedPlan) {
-        BigDecimal takeHome = recurring.stream()
-                .filter(payment -> payment.inflow() && !TRANSFER_IN.equals(payment.category()))
-                .map(PlanSuggestions::monthlyAmount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
         List<RecurringPayment> unplaced = recurring.stream()
                 .filter(payment -> isUnplaced(payment) && !onSavedPlan.contains(payment.streamId()))
                 .toList();
-        return new PlanSuggestions(takeHome.signum() > 0 ? takeHome : null, lines(recurring), unplaced);
+        return new PlanSuggestions(takeHome(recurring), lines(recurring), unplaced);
+    }
+
+    /** Monthly pay from the payments that are pay; null when there are none. */
+    static BigDecimal takeHome(List<RecurringPayment> recurring) {
+        BigDecimal takeHome = recurring.stream()
+                .filter(PlanSuggestions::isPay)
+                .map(PlanSuggestions::monthlyAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return takeHome.signum() > 0 ? takeHome : null;
+    }
+
+    static boolean isPay(RecurringPayment payment) {
+        return payment.inflow() && !TRANSFER_IN.equals(payment.category());
+    }
+
+    /** Whether a payment is a bill a plan can hold. */
+    static boolean isBill(RecurringPayment payment) {
+        return !payment.inflow() && !CARD_PAYMENT.equals(payment.categoryDetailed());
     }
 
     /**
@@ -104,9 +118,7 @@ public record PlanSuggestions(BigDecimal takeHome, List<Line> lines, List<Recurr
 
     /** A bill Jev put on no line, or hasn't judged yet. */
     private static boolean isUnplaced(RecurringPayment payment) {
-        return !payment.inflow()
-                && !isOnALine(payment)
-                && !CARD_PAYMENT.equals(payment.categoryDetailed());
+        return isBill(payment) && !isOnALine(payment);
     }
 
     private static List<Line> lines(List<RecurringPayment> recurring) {
@@ -161,7 +173,7 @@ public record PlanSuggestions(BigDecimal takeHome, List<Line> lines, List<Recurr
                 .collect(Collectors.joining(" ")));
     }
 
-    private static boolean isOnALine(RecurringPayment payment) {
+    static boolean isOnALine(RecurringPayment payment) {
         return payment.planBucket() != null && !isBlank(payment.planLine());
     }
 

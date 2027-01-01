@@ -50,10 +50,12 @@ function monthlyTotal(streams: RecurringStream[]): number | null {
   // Amounts in different currencies can't be added.
   const counted = streams.filter((stream) => stream.iso_currency_code === 'USD')
   if (!counted.length) return null
-  return counted.reduce(
-    (sum, stream) => sum + Math.abs(yourAmount(stream)) * (PER_MONTH[stream.frequency] ?? 1),
-    0,
-  )
+  return counted.reduce((sum, stream) => sum + monthlyAmount(stream), 0)
+}
+
+/** What a payment comes to in a month at the user's share. */
+export function monthlyAmount(stream: RecurringStream): number {
+  return Math.abs(yourAmount(stream)) * (PER_MONTH[stream.frequency] ?? 1)
 }
 
 function bySoonest(a: RecurringStream, b: RecurringStream) {
