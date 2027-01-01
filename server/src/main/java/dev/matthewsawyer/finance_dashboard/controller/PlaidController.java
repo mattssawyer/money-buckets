@@ -10,7 +10,6 @@ import dev.matthewsawyer.finance_dashboard.model.RecurringKind;
 import dev.matthewsawyer.finance_dashboard.model.RecurringMerchant;
 import dev.matthewsawyer.finance_dashboard.model.RecurringPayee;
 import dev.matthewsawyer.finance_dashboard.model.Reconnect;
-import dev.matthewsawyer.finance_dashboard.model.RecurringAnswer;
 import dev.matthewsawyer.finance_dashboard.model.SpendingPlanBucket;
 import dev.matthewsawyer.finance_dashboard.model.Bucket;
 import dev.matthewsawyer.finance_dashboard.model.User;
@@ -409,7 +408,7 @@ public class PlaidController {
         User user = userService.getOrCreateUser(jwt);
 
         Map<String, Integer> shares = trackedAccounts.shares(user.getId(), blankToNull(accountId));
-        List<RecurringStreamResponse> streams = recurringPayments.plaidStreams(user.getId(), shares).stream()
+        List<RecurringStreamResponse> streams = recurringPayments.listed(user.getId(), shares).stream()
                 .filter(detected -> includeDismissed || !detected.dismissed())
                 .map(RecurringStreamResponse::from)
                 .sorted(Comparator
@@ -432,7 +431,7 @@ public class PlaidController {
             @JsonProperty("description") String description,
             @JsonProperty("amount") BigDecimal amount,
             @JsonProperty("iso_currency_code") String isoCurrencyCode,
-            /** The user's own frequency for the payee if they set one, else Plaid's. */
+            /** The user's own frequency for the payee if they set one, else Plaid's corrected by its charges. */
             @JsonProperty("frequency") String frequency,
             @JsonProperty("frequency_set") boolean frequencySet,
             @JsonProperty("next_date") LocalDate nextDate,
@@ -458,10 +457,8 @@ public class PlaidController {
 
         static RecurringStreamResponse from(RecurringPayments.Detected detected) {
             PlaidRecurringStream stream = detected.stream();
-            RecurringAnswer answer = detected.answer();
             RecurringMerchant merchant = detected.payee();
             RecurringPayee payee = detected.judged();
-            boolean frequencySet = answer != null && answer.getFrequency() != null;
             return new RecurringStreamResponse(
                     stream.getStreamId(),
                     stream.getAccountId(),
@@ -469,10 +466,10 @@ public class PlaidController {
                     stream.getDescription(),
                     stream.getAmount(),
                     stream.getIsoCurrencyCode(),
-                    frequencySet ? answer.getFrequency().name() : stream.getFrequency(),
-                    frequencySet,
-                    stream.getNextDate(),
-                    stream.getLastDate(),
+                    detected.frequency(),
+                    detected.frequencySet(),
+                    detected.nextDate(),
+                    detected.lastDate(),
                     stream.isInflow(),
                     stream.getCategory(),
                     stream.getCategoryDetailed(),

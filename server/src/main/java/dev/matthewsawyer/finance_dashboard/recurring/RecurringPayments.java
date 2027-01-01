@@ -14,14 +14,18 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /**
  * The payments that count as recurring: Plaid's recurring streams whose payments haven't stopped
@@ -34,6 +38,10 @@ public class RecurringPayments {
     /** Charges that show how often a payee is paid lately, rather than years ago. */
     private static final int RECENT_CHARGES = 4;
     private static final int CHARGES_TO_TELL = 3;
+    /** How many days apart the two payments of a month can be when something is paid twice in it. */
+    private static final int FEWEST_DAYS_APART = 10;
+    private static final int MOST_DAYS_APART = 20;
+    private static final int DAYS_IN_A_MONTH = 30;
 
     private final PlaidRecurringStreamRepository streamRepository;
     private final TrackedAccounts trackedAccounts;
@@ -64,8 +72,29 @@ public class RecurringPayments {
             /** Jev's judgment of the payee, or null until it's judged. */
             RecurringPayee judged,
             /** The user's answer for the payee, or null. */
-            RecurringAnswer answer
+            RecurringAnswer answer,
+            /** How often it's paid: the user's own answer if they gave one, else Plaid's corrected by its charges. */
+            String frequency,
+            LocalDate nextDate,
+            LocalDate lastDate
     ) {
+
+        private static Detected of(
+                PlaidRecurringStream stream, int sharePercent, RecurringPayee judged, RecurringAnswer answer) {
+            return new Detected(stream, sharePercent, RecurringMerchant.of(stream), judged, answer,
+                    answer != null && answer.getFrequency() != null
+                            ? answer.getFrequency().name() : stream.getFrequency(),
+                    stream.getNextDate(), stream.getLastDate());
+        }
+
+        private Detected paid(RecurringFrequency frequency, LocalDate nextDate, LocalDate lastDate) {
+            return new Detected(
+                    stream, sharePercent, payee, judged, answer, frequency.name(), nextDate, lastDate);
+        }
+
+        public boolean frequencySet() {
+            return answer != null && answer.getFrequency() != null;
+        }
 
         /** The user said the payee doesn't repeat. */
         public boolean dismissed() {
@@ -96,11 +125,138 @@ public class RecurringPayments {
             RecurringMerchant payee = RecurringMerchant.of(stream);
             RecurringAnswer answer = answers.get(payee);
             if (!stream.hasStopped(today, answer == null ? null : answer.getFrequency())) {
-                detected.add(new Detected(
-                        stream, shares.get(stream.getAccountId()), payee, judged.get(payee), answer));
+                detected.add(Detected.of(stream, shares.get(stream.getAccountId()), judged.get(payee), answer));
             }
         }
-        return detected;
+        return withRealFrequencies(userId, shares, detected, today);
+    }
+
+    /**
+     * As {@link #plaidStreams}, for showing: two streams that are one payment made twice a month
+     * are listed as that one payment. The plan matches its bills to each stream, so it goes by
+     * {@link #counted} instead, where the two still add up to the same.
+     */
+    public List<Detected> listed(UUID userId, Map<String, Integer> shares) {
+        List<Detected> streams = plaidStreams(userId, shares);
+        LocalDate today = LocalDate.now(clock);
+        List<Detected> listed = new ArrayList<>();
+        for (Detected each : streams) {
+            Optional<Detected> half = otherHalf(each, streams);
+            if (half.isEmpty()) {
+                listed.add(each);
+            } else if (each.stream().getStreamId().compareTo(half.get().stream().getStreamId()) < 0) {
+                Detected other = half.get();
+                listed.add(each.paid(
+                        isTwiceAMonth(each.answer()) ? each.answer().getFrequency() : RecurringFrequency.SEMI_MONTHLY,
+                        Stream.of(each.nextDate(), other.nextDate())
+                                .filter(Objects::nonNull)
+                                .min(Comparator.comparing((LocalDate date) -> date.isBefore(today))
+                                        .thenComparing(Comparator.naturalOrder()))
+                                .orElse(null),
+                        Stream.of(each.lastDate(), other.lastDate())
+                                .filter(Objects::nonNull)
+                                .max(Comparator.naturalOrder())
+                                .orElse(null)));
+            }
+        }
+        return listed;
+    }
+
+    /**
+     * Plaid can report something paid twice a month as two monthly streams, and then lose one,
+     * which looks like half the pay. With both there, each is monthly. With one, its charges say
+     * how often it's really paid.
+     */
+    private List<Detected> withRealFrequencies(
+            UUID userId, Map<String, Integer> shares, List<Detected> streams, LocalDate today) {
+        Map<RecurringMerchant, List<PlaidTransaction>> charges = null;
+        List<Detected> real = new ArrayList<>();
+        for (Detected each : streams) {
+            if (otherHalf(each, streams).isPresent()) {
+                real.add(each.paid(RecurringFrequency.MONTHLY, each.nextDate(), each.lastDate()));
+                continue;
+            }
+            boolean alone = streams.stream()
+                    .noneMatch(other -> other != each && isSamePayment(each, other));
+            if (each.payee() == null || each.frequencySet() || !alone || !isPlaidsMonthly(each)) {
+                real.add(each);
+                continue;
+            }
+            if (charges == null) {
+                charges = payees.charges(userId, shares.keySet());
+            }
+            List<LocalDate> dates = twiceAMonth(
+                    each.payee(), each.stream().getAmount(), charges.getOrDefault(each.payee(), List.of()));
+            if (dates.isEmpty()) {
+                real.add(each);
+                continue;
+            }
+            RecurringFrequency frequency = RecurringCandidates.frequency(dates, null);
+            LocalDate next = frequency.next(dates.get(0));
+            real.add(each.paid(frequency, next.isBefore(today) ? each.nextDate() : next, dates.get(0)));
+        }
+        return real;
+    }
+
+    /** The other monthly stream of a payment made twice a month, if Plaid split it in two. */
+    private static Optional<Detected> otherHalf(Detected stream, List<Detected> streams) {
+        List<Detected> others = streams.stream()
+                .filter(other -> other != stream && isSamePayment(stream, other))
+                .toList();
+        // The user saying it's monthly, or anything else, means they're two payments.
+        if (others.size() != 1 || stream.frequencySet() && !isTwiceAMonth(stream.answer())
+                || !isPlaidsMonthly(stream) || !isPlaidsMonthly(others.get(0))) {
+            return Optional.empty();
+        }
+        LocalDate one = dayOf(stream);
+        LocalDate two = dayOf(others.get(0));
+        if (one == null || two == null) {
+            return Optional.empty();
+        }
+        long apart = Math.abs(ChronoUnit.DAYS.between(one, two)) % DAYS_IN_A_MONTH;
+        return apart >= FEWEST_DAYS_APART && apart <= MOST_DAYS_APART ? Optional.of(others.get(0)) : Optional.empty();
+    }
+
+    private static LocalDate dayOf(Detected detected) {
+        return detected.stream().getNextDate() != null
+                ? detected.stream().getNextDate() : detected.stream().getLastDate();
+    }
+
+    private static boolean isSamePayment(Detected a, Detected b) {
+        return a.payee() != null && a.payee().equals(b.payee())
+                && a.stream().getAccountId().equals(b.stream().getAccountId())
+                && isClose(a.stream().getAmount(), b.stream().getAmount());
+    }
+
+    private static boolean isPlaidsMonthly(Detected detected) {
+        return RecurringFrequency.MONTHLY.name().equals(detected.stream().getFrequency());
+    }
+
+    private static boolean isTwiceAMonth(RecurringAnswer answer) {
+        return answer != null && (answer.getFrequency() == RecurringFrequency.SEMI_MONTHLY
+                || answer.getFrequency() == RecurringFrequency.BIWEEKLY);
+    }
+
+    /**
+     * When a payee was last paid, newest first, if it's paid about every two weeks; empty
+     * otherwise. Every gap has to say so, as one extra payment doesn't make a monthly bill come
+     * twice. Pay can differ from one time to the next, by a few cents or some overtime.
+     *
+     * @param charges the payee's, newest first
+     */
+    static List<LocalDate> twiceAMonth(RecurringMerchant payee, BigDecimal amount, List<PlaidTransaction> charges) {
+        List<LocalDate> newestFirst = recentDates(
+                payee.kind() == RecurringKind.PAYCHECK ? 10 : 1, amount, charges);
+        if (newestFirst.size() < CHARGES_TO_TELL) {
+            return List.of();
+        }
+        for (int i = 1; i < newestFirst.size(); i++) {
+            long gap = ChronoUnit.DAYS.between(newestFirst.get(i), newestFirst.get(i - 1));
+            if (gap < FEWEST_DAYS_APART || gap > MOST_DAYS_APART) {
+                return List.of();
+            }
+        }
+        return newestFirst;
     }
 
     /**
@@ -230,13 +386,17 @@ public class RecurringPayments {
 
     /** @param charges the payee's, newest first */
     static RecurringFrequency lately(BigDecimal amount, List<PlaidTransaction> charges) {
-        List<LocalDate> dates = charges.stream()
-                .filter(charge -> isWithin(10, charge.getAmount(), amount))
+        List<LocalDate> dates = recentDates(10, amount, charges);
+        return dates.size() < CHARGES_TO_TELL ? null : RecurringCandidates.frequency(dates, null);
+    }
+
+    private static List<LocalDate> recentDates(int percent, BigDecimal amount, List<PlaidTransaction> charges) {
+        return charges.stream()
+                .filter(charge -> isWithin(percent, charge.getAmount(), amount))
                 .map(PlaidTransaction::getTransactionDate)
                 .distinct()
                 .limit(RECENT_CHARGES)
                 .toList();
-        return dates.size() < CHARGES_TO_TELL ? null : RecurringCandidates.frequency(dates, null);
     }
 
     /** Within 1%, since pay can differ by a few cents. */
@@ -251,8 +411,6 @@ public class RecurringPayments {
 
     private static RecurringPayment from(Detected detected) {
         PlaidRecurringStream stream = detected.stream();
-        RecurringAnswer answer = detected.answer();
-        boolean frequencySet = answer != null && answer.getFrequency() != null;
         RecurringPayee judged = detected.judged();
         RecurringMerchant payee = detected.payee();
         return new RecurringPayment(
@@ -262,10 +420,10 @@ public class RecurringPayments {
                 stream.getDescription(),
                 stream.getAmount(),
                 stream.getIsoCurrencyCode(),
-                frequencySet ? answer.getFrequency().name() : stream.getFrequency(),
-                frequencySet,
-                stream.getNextDate(),
-                stream.getLastDate(),
+                detected.frequency(),
+                detected.frequencySet(),
+                detected.nextDate(),
+                detected.lastDate(),
                 stream.isInflow(),
                 stream.getCategory(),
                 stream.getCategoryDetailed(),
