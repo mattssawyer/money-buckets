@@ -120,6 +120,28 @@ describe('recurring list and the plan', () => {
     expect(rows[1]).toContain('Not in your plan')
   })
 
+  it('counts payments Plaid gave no currency for as dollars, like their rows do', async () => {
+    vi.mocked(getRecurringTransactions).mockResolvedValue([
+      { ...rent, iso_currency_code: null },
+      { ...phone, iso_currency_code: 'USD' },
+      { ...phone, stream_id: 'abroad', merchant_key: 'abroad', iso_currency_code: 'EUR' },
+    ])
+    const { wrapper } = await mountList()
+    expect(wrapper.get('.goes-out').text()).toContain('$1,055')
+    expect(wrapper.get('.in-plan').text()).toBe('$1,000 of it is in your spending plan')
+    expect(wrapper.get('.group-total').text()).toContain('$1,055')
+  })
+
+  it('marks both payments of a bill paid twice a month as missing', async () => {
+    vi.mocked(getRecurringTransactions).mockResolvedValue([
+      rent,
+      phone,
+      { ...phone, stream_id: 'phone-2' },
+    ])
+    const { wrapper } = await mountList()
+    expect(wrapper.findAll('.columns .row .missing')).toHaveLength(2)
+  })
+
   it('puts a confirmed bill on the plan, and Undo takes both back', async () => {
     const { wrapper, press } = await mountList()
     const added = { ...start, on_plan: [...start.on_plan, place('gym', 'Gym')] }
