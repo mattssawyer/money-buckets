@@ -1,5 +1,6 @@
 package dev.matthewsawyer.finance_dashboard.recurring;
 
+import dev.matthewsawyer.finance_dashboard.model.Bucket;
 import dev.matthewsawyer.finance_dashboard.model.PlaidRecurringStream;
 import dev.matthewsawyer.finance_dashboard.model.PlaidTransaction;
 import dev.matthewsawyer.finance_dashboard.model.RecurringAnswer;
@@ -36,6 +37,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
+import java.util.stream.Collectors;
 
 /**
  * Jev's judgments of the payees the user pays or is paid by in tracked accounts: whether the
@@ -50,6 +52,10 @@ public class RecurringPayees {
 
     // Enough to show a monthly bill's pattern over a year without growing every request.
     static final int MAX_CHARGES = 12;
+    /** A payment left out once can still be a bill that counts; left out this often, it isn't. */
+    private static final int LEFT_OUT_TO_TELL = 2;
+    /** Far enough back to find the last payment of a yearly bill. */
+    private static final int MONTHS_TO_LOOK_BACK = 14;
 
     private final PlaidTransactionRepository transactionRepository;
     private final PlaidRecurringStreamRepository streamRepository;
@@ -186,6 +192,58 @@ public class RecurringPayees {
             }
         }
         return byPayee;
+    }
+
+    /** The payees whose payments the user said not to count from now on. */
+    Set<RecurringMerchant> notCountedFromNowOn(UUID userId) {
+        return exclusions.forUser(userId).futurePayees();
+    }
+
+    /**
+     * Which of Plaid's streams don't count, by stream id: the user said so for the payee, or the
+     * last payments were all left out, by the user or as money moved between their own accounts.
+     * A stream with no payments to go by counts.
+     */
+    public Set<String> notCounted(UUID userId, Collection<PlaidRecurringStream> streams) {
+        if (streams.isEmpty()) {
+            return Set.of();
+        }
+        var counting = exclusions.forUser(userId);
+        Set<RecurringMerchant> fromNowOn = counting.futurePayees();
+        Map<String, List<PlaidTransaction>> byKey = new HashMap<>();
+        for (PlaidTransaction transaction : transactionRepository
+                .findAllByUserIdAndAccountIdInAndTransactionDateGreaterThanEqualOrderByTransactionDateDesc(
+                        userId,
+                        streams.stream().map(PlaidRecurringStream::getAccountId).collect(Collectors.toSet()),
+                        LocalDate.now(clock).minusMonths(MONTHS_TO_LOOK_BACK))) {
+            RecurringMerchant payee = RecurringMerchant.of(transaction);
+            if (payee != null) {
+                byKey.computeIfAbsent(payee.key(), key -> new ArrayList<>()).add(transaction);
+            }
+        }
+        Set<String> notCounted = new HashSet<>();
+        for (PlaidRecurringStream stream : streams) {
+            RecurringMerchant payee = RecurringMerchant.of(stream);
+            if (payee == null) {
+                continue;
+            }
+            // Money coming in that isn't pay is a bill's by its transactions and pay by its stream,
+            // so they're matched by who it's with and which way it goes.
+            List<PlaidTransaction> payments = byKey.getOrDefault(payee.key(), List.of()).stream()
+                    .filter(each -> each.getAccountId().equals(stream.getAccountId())
+                            && each.getAmount().signum() == stream.getAmount().signum())
+                    .toList();
+            List<PlaidTransaction> near = payments.stream()
+                    .filter(each -> RecurringPayments.isWithin(10, each.getAmount(), stream.getAmount()))
+                    .toList();
+            List<PlaidTransaction> last = (near.isEmpty() ? payments : near).stream().limit(LEFT_OUT_TO_TELL).toList();
+            if (fromNowOn.contains(payee)
+                    || !last.isEmpty() && (counting.excludesFuture(last.get(0)) || last.stream().allMatch(
+                            each -> each.getBucket() == Bucket.NOT_COUNTED || counting.excluded(each)))) {
+                notCounted.add(stream.getStreamId());
+            }
+        }
+        return notCounted;
     }
 
     /**

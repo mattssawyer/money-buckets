@@ -82,20 +82,24 @@ public class RecurringPayments {
             /** How often it's paid: the user's own answer if they gave one, else Plaid's corrected by its charges. */
             String frequency,
             LocalDate nextDate,
-            LocalDate lastDate
+            LocalDate lastDate,
+            /** Its payments don't count; see {@link RecurringPayees#notCounted}. */
+            boolean notCounted
     ) {
 
         private static Detected of(
-                PlaidRecurringStream stream, int sharePercent, RecurringPayee judged, RecurringAnswer answer) {
+                PlaidRecurringStream stream, int sharePercent, RecurringPayee judged, RecurringAnswer answer,
+                boolean notCounted) {
             return new Detected(stream, sharePercent, RecurringMerchant.of(stream), judged, answer,
                     answer != null && answer.getFrequency() != null
                             ? answer.getFrequency().name() : stream.getFrequency(),
-                    stream.getNextDate(), stream.getLastDate());
+                    stream.getNextDate(), stream.getLastDate(), notCounted);
         }
 
         private Detected paid(RecurringFrequency frequency, LocalDate nextDate, LocalDate lastDate) {
             return new Detected(
-                    stream, sharePercent, payee, judged, answer, frequency.name(), nextDate, lastDate);
+                    stream, sharePercent, payee, judged, answer, frequency.name(), nextDate, lastDate,
+                    notCounted);
         }
 
         public boolean frequencySet() {
@@ -114,7 +118,8 @@ public class RecurringPayments {
 
     /**
      * Plaid's recurring streams in the accounts given, at the shares given, whose payments
-     * haven't stopped. Dismissed ones are included; see {@link Detected#dismissed()}.
+     * haven't stopped. Dismissed ones and ones that don't count are included; see {@link
+     * Detected#dismissed()} and {@link Detected#notCounted()}.
      */
     public List<Detected> plaidStreams(UUID userId, Map<String, Integer> shares) {
         List<PlaidRecurringStream> stored = shares.isEmpty()
@@ -125,13 +130,15 @@ public class RecurringPayments {
         }
         Map<RecurringMerchant, RecurringPayee> judged = payees.judged(userId);
         Map<RecurringMerchant, RecurringAnswer> answers = candidates.answers(userId);
+        Set<String> notCounted = payees.notCounted(userId, stored);
         LocalDate today = LocalDate.now(clock);
         List<Detected> detected = new ArrayList<>();
         for (PlaidRecurringStream stream : stored) {
             RecurringMerchant payee = RecurringMerchant.of(stream);
             RecurringAnswer answer = answers.get(payee);
             if (!stream.hasStopped(today, answer == null ? null : answer.getFrequency())) {
-                detected.add(Detected.of(stream, shares.get(stream.getAccountId()), judged.get(payee), answer));
+                detected.add(Detected.of(stream, shares.get(stream.getAccountId()), judged.get(payee), answer,
+                        notCounted.contains(stream.getStreamId())));
             }
         }
         return withRealFrequencies(userId, shares, detected, today);
@@ -272,7 +279,7 @@ public class RecurringPayments {
     public Counted counted(UUID userId) {
         List<RecurringPayment> payments = new ArrayList<>();
         for (Detected detected : plaidStreams(userId, trackedAccounts.shares(userId, null))) {
-            if (!detected.dismissed()) {
+            if (!detected.dismissed() && !detected.notCounted()) {
                 payments.add(from(detected));
             }
         }
@@ -295,7 +302,9 @@ public class RecurringPayments {
         /** Its payments have stopped. */
         STOPPED,
         /** The user said it doesn't repeat. */
-        DISMISSED
+        DISMISSED,
+        /** It still comes, but its payments don't count. */
+        NOT_COUNTED
     }
 
     /**
@@ -313,7 +322,12 @@ public class RecurringPayments {
         Map<String, Ended> ended = new HashMap<>();
         Map<RecurringMerchant, RecurringAnswer> answers = candidates.answers(userId);
         Map<RecurringMerchant, List<PlaidTransaction>> charges = payees.charges(userId, shares.keySet());
+        Set<RecurringMerchant> fromNowOn = payees.notCountedFromNowOn(userId);
         answers.forEach((payee, answer) -> {
+            if (answer.isConfirmed() && fromNowOn.contains(payee)) {
+                ended.put(RecurringCandidate.streamId(payee.kind(), payee.key()), Ended.NOT_COUNTED);
+                return;
+            }
             // Without charges, there's nothing to say it stopped rather than left with its bank.
             if (!answer.isConfirmed() || charges.containsKey(payee)) {
                 ended.put(RecurringCandidate.streamId(payee.kind(), payee.key()),
@@ -321,12 +335,17 @@ public class RecurringPayments {
             }
         });
         LocalDate today = LocalDate.now(clock);
-        for (PlaidRecurringStream stream : streamRepository.findAllByUserIdAndAccountIdIn(userId, shares.keySet())) {
+        List<PlaidRecurringStream> streams =
+                streamRepository.findAllByUserIdAndAccountIdIn(userId, shares.keySet());
+        Set<String> notCounted = payees.notCounted(userId, streams);
+        for (PlaidRecurringStream stream : streams) {
             RecurringAnswer answer = answers.get(RecurringMerchant.of(stream));
             if (answer != null && !answer.isConfirmed()) {
                 ended.put(stream.getStreamId(), Ended.DISMISSED);
             } else if (stream.hasStopped(today, answer == null ? null : answer.getFrequency())) {
                 ended.put(stream.getStreamId(), Ended.STOPPED);
+            } else if (notCounted.contains(stream.getStreamId())) {
+                ended.put(stream.getStreamId(), Ended.NOT_COUNTED);
             }
         }
         counting.forEach(payment -> ended.remove(payment.streamId()));
@@ -455,10 +474,14 @@ public class RecurringPayments {
         LocalDate today = LocalDate.now(clock);
         Map<RecurringMerchant, RecurringAnswer> answers = candidates.answers(userId);
         Set<RecurringMerchant> stopped = new HashSet<>();
-        for (PlaidRecurringStream stream : streamRepository.findAllByUserIdAndAccountIdIn(userId, shares.keySet())) {
+        List<PlaidRecurringStream> streams =
+                streamRepository.findAllByUserIdAndAccountIdIn(userId, shares.keySet());
+        Set<String> notCounted = payees.notCounted(userId, streams);
+        for (PlaidRecurringStream stream : streams) {
             RecurringMerchant payee = RecurringMerchant.of(stream);
             RecurringAnswer answer = answers.get(payee);
             if (!stream.isInflow() || TRANSFER_IN.equals(stream.getCategory())
+                    || notCounted.contains(stream.getStreamId())
                     || answer != null && !answer.isConfirmed()) {
                 continue;
             }
@@ -498,7 +521,7 @@ public class RecurringPayments {
         return isWithin(1, a, b);
     }
 
-    private static boolean isWithin(int percent, BigDecimal a, BigDecimal b) {
+    static boolean isWithin(int percent, BigDecimal a, BigDecimal b) {
         return a.subtract(b).abs().multiply(BigDecimal.valueOf(100))
                 .compareTo(b.abs().multiply(BigDecimal.valueOf(percent))) <= 0;
     }

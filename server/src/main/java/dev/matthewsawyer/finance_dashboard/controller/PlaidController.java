@@ -396,20 +396,23 @@ public class PlaidController {
     /**
      * Plaid's recurring streams in the tracked accounts, soonest expected first. Streams whose
      * payments have stopped are left out, and so are payees the user said don't repeat unless
-     * {@code dismissed} asks for them.
+     * {@code dismissed} asks for them. So are payments that don't count unless {@code
+     * not_counted} does: a forecast of the balance needs them, as the money still moves.
      */
     @GetMapping("/transactions/recurring")
     public Map<String, List<RecurringStreamResponse>> getRecurringTransactions(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(name = "account_id", required = false) String accountId,
             @RequestParam(name = "limit", required = false) Integer limit,
-            @RequestParam(name = "dismissed", defaultValue = "false") boolean includeDismissed
+            @RequestParam(name = "dismissed", defaultValue = "false") boolean includeDismissed,
+            @RequestParam(name = "not_counted", defaultValue = "false") boolean includeNotCounted
     ) {
         User user = userService.getOrCreateUser(jwt);
 
         Map<String, Integer> shares = trackedAccounts.shares(user.getId(), blankToNull(accountId));
         List<RecurringStreamResponse> streams = recurringPayments.listed(user.getId(), shares).stream()
                 .filter(detected -> includeDismissed || !detected.dismissed())
+                .filter(detected -> includeNotCounted || !detected.notCounted())
                 .map(RecurringStreamResponse::from)
                 .sorted(Comparator
                         .comparing(RecurringStreamResponse::nextDate, Comparator.nullsLast(Comparator.naturalOrder()))
@@ -452,7 +455,9 @@ public class PlaidController {
         /** Detected by Plaid, unless the user said the payee doesn't repeat. */
         public enum Status {
             DETECTED,
-            DISMISSED
+            DISMISSED,
+            /** Its payments don't count toward spending or the plan. */
+            NOT_COUNTED
         }
 
         static RecurringStreamResponse from(RecurringPayments.Detected detected) {
@@ -478,7 +483,8 @@ public class PlaidController {
                     payee == null ? null : payee.getPlanLine(),
                     merchant == null ? null : merchant.kind(),
                     merchant == null ? null : merchant.key(),
-                    detected.dismissed() ? Status.DISMISSED : Status.DETECTED
+                    detected.dismissed() ? Status.DISMISSED
+                            : detected.notCounted() ? Status.NOT_COUNTED : Status.DETECTED
             );
         }
     }

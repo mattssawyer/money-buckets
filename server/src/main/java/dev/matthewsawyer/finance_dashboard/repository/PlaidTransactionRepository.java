@@ -159,6 +159,10 @@ public interface PlaidTransactionRepository extends JpaRepository<PlaidTransacti
             @Param("accountIds") Collection<String> accountIds,
             @Param("excludedCategories") Collection<String> excludedCategories);
 
+    /** What came in and went out of the given accounts since a day, newest first. */
+    List<PlaidTransaction> findAllByUserIdAndAccountIdInAndTransactionDateGreaterThanEqualOrderByTransactionDateDesc(
+            UUID userId, Collection<String> accountIds, LocalDate since);
+
     /** All of the user's transactions, in every account. */
     List<PlaidTransaction> findAllByUserId(UUID userId);
 

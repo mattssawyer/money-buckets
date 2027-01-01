@@ -132,6 +132,17 @@ describe('recurring list and the plan', () => {
     expect(wrapper.get('.group-total').text()).toContain('$1,055')
   })
 
+  it('shows what each payment comes to in a month', async () => {
+    vi.mocked(getRecurringTransactions).mockResolvedValue([
+      { ...rent, amount: 64, frequency: 'SEMI_MONTHLY', share_percent: 50 },
+      { ...phone, amount: 120, frequency: 'ANNUALLY' },
+      { ...rent, stream_id: 'pay', amount: -2000, frequency: 'SEMI_MONTHLY', is_inflow: true },
+    ])
+    const { wrapper } = await mountList()
+    const figures = wrapper.findAll('.columns .figures').map((each) => each.text())
+    expect(figures).toEqual(['-$64.00', '-$10.00$120.00 yearly', '+$4,000.00'])
+  })
+
   it('leaves bills the plan doesn’t have for the monthly check-in', async () => {
     vi.mocked(getRecurringCandidates).mockResolvedValue([])
     const { wrapper } = await mountList()

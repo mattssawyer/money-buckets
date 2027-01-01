@@ -20,7 +20,13 @@ import { formatWholeDollars } from '../money'
 import { isoDate } from '../spending/period'
 import { formatPlanAmount } from '../spendingPlan/money'
 import { PLAN_TITLES } from '../spendingPlan/plan'
-import { answerTo, changeDetail, changeTitle, needsLine } from '../spendingPlan/planChanges'
+import {
+  answerTo,
+  changeDetail,
+  changeTitle,
+  endedReason,
+  needsLine,
+} from '../spendingPlan/planChanges'
 import { BUCKET_IDS } from '../spendingPlan/savedPlan'
 import { PHONE_QUERY, useMediaQuery } from '../useMediaQuery'
 import ActionRow from './ActionRow.vue'
@@ -262,7 +268,7 @@ function detail(change: PlanChange) {
     case 'ADD':
       return change.line ? `New, under ${change.line}` : 'New, not in your plan yet'
     case 'REMOVE':
-      return change.ended === 'DISMISSED' ? 'You said it doesn’t repeat' : 'Seems to have stopped'
+      return endedReason(change)
     default:
       return change.since ? `Since ${sinceMonth(change.since)}` : change.line
   }

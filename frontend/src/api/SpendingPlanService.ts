@@ -125,7 +125,7 @@ export interface PlanChange {
   /** For a bill to add, the amount its line already has, which the bill comes out of. */
   line_amount: number | null
   /** Why a bill would come off. */
-  ended: 'STOPPED' | 'DISMISSED' | null
+  ended: 'STOPPED' | 'DISMISSED' | 'NOT_COUNTED' | null
   category: string | null
   category_detailed: string | null
   /** In a check-in, the day a new amount was first charged or pay last came, when it's known. */
