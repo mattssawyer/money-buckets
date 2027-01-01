@@ -39,7 +39,6 @@ import {
 import { PHONE_QUERY, useMediaQuery } from '../useMediaQuery'
 import { formatMoney, formatWholeDollars } from '../money'
 import { gray } from '../palette'
-import { PLAN_COLORS } from '../spendingPlan/plan'
 import { closePlaidLink, linkItem } from '../plaid/plaidLink'
 
 const NET_WORTH_COLOR = gray[900]
@@ -48,10 +47,10 @@ const NET_WORTH_COLOR = gray[900]
 type Group = 'investments' | 'bank' | 'debts'
 
 const GROUPS: { id: Group; heading: string; color: string }[] = [
-  { id: 'investments', heading: 'Invested', color: PLAN_COLORS.investments },
-  // Blue is for fixed costs, so cash is drawn in ink like net worth.
+  // Bucket colors are for the plan, so what the user has is drawn in ink like net worth.
+  { id: 'investments', heading: 'Invested', color: gray[900] },
   { id: 'bank', heading: 'Cash', color: gray[900] },
-  // Mid gray against cash's ink, so the two read apart at the same weight.
+  // Mid gray, so what's owed reads apart from what they have.
   { id: 'debts', heading: 'Owed', color: gray[500] },
 ]
 
