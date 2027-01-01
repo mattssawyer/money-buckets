@@ -57,6 +57,8 @@ import java.util.Optional;
 import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -724,6 +726,42 @@ class PlaidControllerTests {
         assertEquals(List.of("rent", "power", "youtube"),
                 withDismissed.stream().map(PlaidController.RecurringStreamResponse::streamId).toList());
         assertEquals(PlaidController.RecurringStreamResponse.Status.DISMISSED, withDismissed.get(2).status());
+    }
+
+    @Test
+    void listsAPaymentPlaidSplitsInTwoAsOneTwiceAMonth() {
+        when(userService.getOrCreateUser(jwt)).thenReturn(user);
+        track(account("checking", 100));
+        when(recurringStreamRepository.findAllByUserIdAndAccountIdIn(USER_ID, Set.of("checking"))).thenReturn(List.of(
+                storedStream("vault-2", "checking", "Vault", new BigDecimal("64"), "MONTHLY",
+                        TODAY.plusDays(18), false),
+                storedStream("vault-1", "checking", "Vault", new BigDecimal("64"), "MONTHLY",
+                        TODAY.plusDays(3), false),
+                // Due the same day or at another price, so each is a payment of its own.
+                storedStream("apple-1", "checking", "Apple", new BigDecimal("2.99"), "MONTHLY",
+                        TODAY.plusDays(5), false),
+                storedStream("apple-2", "checking", "Apple", new BigDecimal("2.99"), "MONTHLY",
+                        TODAY.plusDays(5), false),
+                storedStream("car-1", "checking", "Car Loan", new BigDecimal("389"), "MONTHLY",
+                        TODAY.plusDays(2), false),
+                storedStream("car-2", "checking", "Car Loan", new BigDecimal("250"), "MONTHLY",
+                        TODAY.plusDays(17), false)));
+
+        Supplier<Map<String, String>> listed = () ->
+                controller.getRecurringTransactions(jwt, null, null, false).get("streams").stream().collect(
+                        Collectors.toMap(PlaidController.RecurringStreamResponse::streamId,
+                                each -> each.frequency() + " " + each.nextDate()));
+        assertEquals(Map.of(
+                "vault-1", "SEMI_MONTHLY " + TODAY.plusDays(3),
+                "apple-1", "MONTHLY " + TODAY.plusDays(5), "apple-2", "MONTHLY " + TODAY.plusDays(5),
+                "car-1", "MONTHLY " + TODAY.plusDays(2), "car-2", "MONTHLY " + TODAY.plusDays(17)), listed.get());
+
+        // The user saying so themselves doesn't count it four times.
+        RecurringAnswer twice = new RecurringAnswer(USER_ID, RecurringKind.BILL, "vault");
+        twice.answer(true, RecurringFrequency.SEMI_MONTHLY, Instant.now());
+        when(recurringCandidates.answers(USER_ID)).thenReturn(Map.of(twice.payee(), twice));
+        assertEquals("SEMI_MONTHLY " + TODAY.plusDays(3), listed.get().get("vault-1"));
+        assertEquals(5, listed.get().size());
     }
 
     @Test
