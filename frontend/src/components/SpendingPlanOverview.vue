@@ -3,19 +3,19 @@ import { ChevronDown, RotateCcw } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import Button from 'primevue/button'
-import PlanBar from './PlanBar.vue'
+import MoneyFlowChart from './MoneyFlowChart.vue'
 import PlanLine from './PlanLine.vue'
 import { BUCKET_ICONS } from './bucketIcons'
 import type { SpendingByBucket, TransactionType } from '../api/PlaidService'
 import { formatWholeDollars } from '../money'
 import { formatPlanAmount } from '../spendingPlan/money'
+import { moneyFlow } from '../spendingPlan/moneyFlow'
 import { PLAN_COLORS, PLAN_TITLES, type Target } from '../spendingPlan/plan'
 import {
   PART_BUCKETS,
   PLAN_PARTS,
   daysLeftInMonth,
   partProgress,
-  planLeft,
   type LineProgress,
   type PartProgress,
   type PlanPart,
@@ -24,7 +24,7 @@ import type { SavedPlan } from '../spendingPlan/savedPlan'
 import { periodName } from '../spending/period'
 import { TAB_BAR_QUERY, useMediaQuery } from '../useMediaQuery'
 
-/** The plan against what's gone out this month: what's left overall, in each bucket and on each line. */
+/** The plan this month: what's left to spend, where all of it goes, and how each line is doing. */
 const { plan, spending = undefined } = defineProps<{
   plan: SavedPlan
   /** This month's spending; without it only what's planned is shown. */
@@ -67,7 +67,10 @@ const parts = computed(
     >,
 )
 
-const left = computed(() => (spending ? planLeft(plan, spending) : null))
+// Everything else goes out on its own, so what's left is the guilt-free money.
+const guiltFree = computed(() => parts.value.guiltFree)
+const left = computed(() => (spending ? guiltFree.value.left : null))
+const flow = computed(() => moneyFlow(plan, parts.value, spending !== undefined))
 const over = computed(() => left.value !== null && Math.round(left.value) < 0)
 
 const timeLeft = computed(() => {
@@ -91,22 +94,6 @@ const shares = computed(() =>
 const savedOn = computed(() =>
   new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(new Date(plan.updatedAt)),
 )
-
-/** What's left of a bucket, in words. */
-function standing(id: PlanPart): string {
-  const { planned, spent, left: remaining } = parts.value[id]
-  if (planned === null || planned <= 0) {
-    return spending && Math.round(spent) > 0
-      ? `${formatWholeDollars(spent)} out`
-      : 'Nothing planned'
-  }
-  if (!spending) return formatPlanAmount(planned)
-  const rounded = Math.round(remaining!)
-  if (rounded < 0) return `${formatWholeDollars(-rounded)} over`
-  // Money to put away rather than to spend, so reaching the amount is the goal.
-  if (rounded === 0 && (id === 'savings' || id === 'investments')) return 'All set'
-  return `${formatWholeDollars(rounded)} left`
-}
 
 /** Buckets whose lines with nothing on them yet are unfolded. */
 const unfolded = ref(new Set<PlanPart>())
@@ -182,17 +169,19 @@ function targetLabel(target: Target) {
     <section class="panel summary-panel" aria-labelledby="plan-left-heading">
       <div class="headline">
         <h2 id="plan-left-heading" class="card-label">
-          {{ left === null ? 'Your' : over ? 'Over your' : 'Left in your' }} plan for {{ month }}
+          <template v-if="left === null">Your plan for {{ month }}</template>
+          <template v-else-if="over">Over your guilt-free spending for {{ month }}</template>
+          <template v-else>Left for guilt-free spending in {{ month }}</template>
         </h2>
-        <p v-if="left !== null && spending" class="headline-amount">
+        <p v-if="left !== null" class="headline-amount">
           {{ formatWholeDollars(Math.abs(left)) }}
         </p>
         <p v-if="plan.takeHome === null" class="headline-detail">
           Add your take-home pay to see what’s left.
         </p>
-        <p v-else-if="spending" class="headline-detail">
-          {{ formatWholeDollars(spending.total) }} of
-          {{ formatWholeDollars(plan.takeHome) }} take-home · {{ timeLeft }}
+        <p v-else-if="spending && guiltFree.planned !== null" class="headline-detail">
+          {{ formatWholeDollars(guiltFree.spent) }} of
+          {{ formatWholeDollars(Math.max(guiltFree.planned, 0)) }} spent · {{ timeLeft }}
         </p>
         <p v-if="Math.round(unsorted) > 0" class="headline-detail">
           {{ formatWholeDollars(unsorted) }} is still being sorted, so this may change.
@@ -213,28 +202,7 @@ function targetLabel(target: Target) {
         </div>
       </div>
 
-      <ul class="meters">
-        <li v-for="id in PLAN_PARTS" :key="id" class="meter" :aria-label="PLAN_TITLES[id]">
-          <span class="meter-title">
-            <span class="tile" :style="{ '--tile': PLAN_COLORS[id] }" aria-hidden="true">
-              <component :is="BUCKET_ICONS[id]" />
-            </span>
-            {{ PLAN_TITLES[id].replace(' spending', '') }}
-          </span>
-          <span class="meter-standing">{{ standing(id) }}</span>
-          <template v-if="spending && (parts[id].planned ?? 0) > 0">
-            <PlanBar
-              :spent="parts[id].spent"
-              :planned="parts[id].planned!"
-              :color="PLAN_COLORS[id]"
-            />
-            <span class="meter-detail">
-              {{ formatWholeDollars(parts[id].spent) }} of
-              {{ formatWholeDollars(parts[id].planned!) }}
-            </span>
-          </template>
-        </li>
-      </ul>
+      <MoneyFlowChart v-if="flow?.parts.length" :flow="flow" class="flow" @open="showBucket" />
     </section>
 
     <div class="bucket-columns">
@@ -397,43 +365,6 @@ h2 {
 /* Its label lines up with the text when it wraps under it. */
 .headline-failed .p-button {
   margin-left: -0.625rem;
-}
-
-.meters {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1.75rem;
-  margin: 0;
-  padding: 1.25rem 0 0;
-  list-style: none;
-  border-top: 1px solid var(--app-divider);
-}
-
-.meter {
-  display: grid;
-  align-content: start;
-  gap: 0.5rem;
-  min-width: 0;
-}
-
-.meter-title {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-weight: 500;
-}
-
-.meter-standing {
-  font-size: var(--text-xl);
-  font-weight: 600;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-}
-
-.meter-detail {
-  color: var(--app-text-secondary);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
 }
 
 .bucket-columns {
@@ -630,11 +561,6 @@ h2 {
 }
 
 @media (max-width: 900px) {
-  .meters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1.5rem 1.25rem;
-  }
-
   .bucket-columns {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -653,10 +579,6 @@ h2 {
 
   .overview-footer {
     margin: 0;
-  }
-
-  .meter-standing {
-    font-size: var(--text-lg);
   }
 
   .footer-actions {

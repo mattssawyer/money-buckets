@@ -65,6 +65,13 @@ const savedResponse: SpendingPlanResponse = {
         flagged: false,
       },
     },
+    guilt_free: {
+      amount: 3532.5,
+      share: 68,
+      target: { min: 20, max: 35 },
+      status: 'above',
+      flagged: false,
+    },
   }),
   lines: [
     {
@@ -244,12 +251,12 @@ describe('spending plan page', () => {
     expect(wrapper.get('[aria-label="Plan income"]').text()).toBe('$5,200')
   })
 
-  it('shows what’s left of the plan this month', async () => {
+  it('shows what’s left for guilt-free spending this month', async () => {
     vi.mocked(getSpendingPlan).mockResolvedValue(savedResponse)
     const wrapper = mountPage()
     await flushPromises()
 
-    expect(wrapper.get('.headline-amount').text()).toBe('$3,750')
+    expect(wrapper.get('.headline-amount').text()).toBe('$3,533')
     expect(getSpendingByBucket).toHaveBeenCalledWith(undefined, periodRange('THIS_MONTH'))
   })
 
@@ -266,7 +273,7 @@ describe('spending plan page', () => {
     await flushPromises()
 
     expect(wrapper.text()).not.toContain('We couldn’t load this month’s spending')
-    expect(wrapper.get('.headline-amount').text()).toBe('$3,750')
+    expect(wrapper.get('.headline-amount').text()).toBe('$3,533')
   })
 
   it('lists one bucket’s transactions', async () => {

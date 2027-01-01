@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount, RouterLinkStub } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import SpendingPlanOverview from '../SpendingPlanOverview.vue'
@@ -84,8 +84,10 @@ function mountOverview(
   })
 }
 
-function meter(wrapper: ReturnType<typeof mountOverview>, title: string) {
-  return wrapper.get(`.meter[aria-label="${title}"]`)
+function flowLine(wrapper: ReturnType<typeof mountOverview>, name: string) {
+  const found = wrapper.findAll('.line').find((element) => element.text().startsWith(name))
+  if (!found) throw new Error(`Not in the flow: ${name}`)
+  return found.text().slice(name.length)
 }
 
 function section(wrapper: ReturnType<typeof mountOverview>, id: string) {
@@ -115,18 +117,26 @@ describe('spending plan overview', () => {
     expect(wrapper.text()).toContain('Saved Sep 22, 2026')
   })
 
-  it('says what’s left overall and in each bucket', () => {
+  it('is headed by the guilt-free money that’s left', () => {
     const wrapper = mountOverview()
 
-    expect(wrapper.get('#plan-left-heading').text()).toContain('Left in your plan for')
-    // 5,200 less 1,485.49; the 401(k) never reached the bank, so it isn't taken off.
-    expect(wrapper.get('.headline-amount').text()).toBe('$3,715')
-    expect(meter(wrapper, 'Fixed costs').text()).toContain('$234 left')
-    expect(meter(wrapper, 'Fixed costs').text()).toContain('$1,465 of $1,699')
-    expect(meter(wrapper, 'Guilt-free spending').text()).toContain('$3,281 left')
-    expect(meter(wrapper, 'Savings').text()).toContain('$200 left')
-    // Reaching the amount is the goal when it's money put away.
-    expect(meter(wrapper, 'Investments').text()).toContain('All set')
+    expect(wrapper.get('#plan-left-heading').text()).toContain('Left for guilt-free spending in')
+    expect(wrapper.get('.headline-amount').text()).toBe('$3,281')
+    expect(wrapper.text()).toContain('$20 of $3,301 spent')
+  })
+
+  it('shows where the money goes, and takes you to a bucket’s lines', async () => {
+    const wrapper = mountOverview()
+
+    // Automatic buckets count at what's planned, whether or not it has gone out.
+    expect(flowLine(wrapper, 'Subscriptions')).toBe('$27')
+    expect(flowLine(wrapper, 'Vacations')).toBe('$200')
+    expect(flowLine(wrapper, 'Left to spend')).toBe('$3,281')
+
+    const scrolled = vi.fn<() => void>()
+    section(wrapper, 'savings').element.scrollIntoView = scrolled
+    await wrapper.get('[aria-label="Savings $200, go to its lines"]').trigger('click')
+    expect(scrolled).toHaveBeenCalled()
   })
 
   it('gives each bucket’s share of income and its target', () => {
@@ -142,9 +152,9 @@ describe('spending plan overview', () => {
       spending: spendingOf(bucketSpending('GUILT_FREE', [charge({ amount: 5300 })])),
     })
 
-    expect(wrapper.get('#plan-left-heading').text()).toContain('Over your plan for')
-    expect(wrapper.get('.headline-amount').text()).toBe('$100')
-    expect(meter(wrapper, 'Guilt-free spending').text()).toContain('$1,999 over')
+    expect(wrapper.get('#plan-left-heading').text()).toContain('Over your guilt-free spending for')
+    expect(wrapper.get('.headline-amount').text()).toBe('$1,999')
+    expect(wrapper.get('.over-label').text()).toContain('$1,999')
   })
 
   it('opens a line to what’s planned and what went out', async () => {
@@ -201,7 +211,8 @@ describe('spending plan overview', () => {
 
     expect(wrapper.text()).toContain('We couldn’t load this month’s spending')
     expect(wrapper.find('.plan-bar').exists()).toBe(false)
-    expect(meter(wrapper, 'Fixed costs').text()).toContain('$1,699.10')
+    expect(wrapper.find('.headline-amount').exists()).toBe(false)
+    expect(flowLine(wrapper, 'To spend')).toBe('$3,301')
     expect(line(wrapper, 'Rent/mortgage').text()).toContain('$1,450')
 
     await button(wrapper, 'Try again').trigger('click')
@@ -298,6 +309,7 @@ describe('spending plan overview', () => {
 
     expect(wrapper.text()).toContain('Add your take-home pay to see what’s left.')
     expect(wrapper.find('.headline-amount').exists()).toBe(false)
+    expect(wrapper.find('.money-flow').exists()).toBe(false)
     expect(wrapper.find('[aria-label="How your income splits"]').exists()).toBe(false)
     // Only guilt-free spending, which needs no plan, has anything to list.
     expect(wrapper.findAll('.bucket-empty')).toHaveLength(2)
