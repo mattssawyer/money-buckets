@@ -4,22 +4,54 @@ A personal finance dashboard for automating your spending planning. It pulls you
 data from Plaid and helps you build and follow a Conscious Spending Plan: fixed costs,
 investments, savings and guilt-free spending.
 
+<img src="docs/screenshots/home.webp" alt="Home page with the balance over time, spending this month split into four buckets, $1,117 of guilt-free spending left, recent transactions and upcoming bills">
+
 Money Buckets is in early development. It works with Plaid Sandbox's test banks or, with
-Plaid production access, your real accounts.
+Plaid production access, your real accounts. The screenshots show made-up data.
 
 ## Features
 
-- **Home:** balance, recent transactions, recurring bills and paychecks, and spending this
-  month (or another period) by bucket and category, with how much guilt-free spending is
-  left.
-- **Spending plan:** set up the plan from your take-home pay, recurring bills and what you
-  usually spend, with a buffer on fixed costs and targets for each bucket.
-- **Sorting:** Jev, through [TypeSafe](https://docs.typesafe.ai), sorts transactions into
-  buckets and plan lines and spots recurring payments Plaid hasn't. You can correct any
-  payee by clicking a transaction.
-- **Accounts:** choose which accounts count toward spending and net worth, and mark a shared
-  account so only your share counts.
-- **Investments:** link investment accounts and see holdings and net worth over time.
+### See what you can spend
+
+Home shows your balance and what's left of it after known bills, recent transactions, what's
+coming up, and spending by bucket for this month or another period. It also shows how much
+guilt-free spending is left.
+
+### Follow your plan
+
+Set up the plan from your take-home pay, recurring bills and what you usually spend, with a
+buffer on fixed costs and targets for each bucket. The plan page shows where each dollar of
+income goes and which bills have been paid this month.
+
+<img src="docs/screenshots/spending-plan.webp" alt="Spending plan drawn as a flow from $5,300 of income into fixed costs, investments, savings and guilt-free spending, then into each line of the plan">
+
+### Let it sort your transactions
+
+Jev, through [TypeSafe](https://docs.typesafe.ai), sorts transactions into buckets and plan
+lines and spots recurring payments Plaid hasn't. You can correct any payee by clicking a
+transaction.
+
+| Transactions | Recurring |
+| --- | --- |
+| <img src="docs/screenshots/transactions.webp" alt="List of transactions, each with its category and bucket"> | <img src="docs/screenshots/recurring.webp" alt="Recurring bills, subscriptions, savings and pay, each with its next date and plan line"> |
+
+### Track your net worth
+
+Link investment accounts to see net worth over time, split into what's invested, in cash and
+owed. Choose which accounts count toward spending and net worth, and mark a shared account so
+only your share counts.
+
+<img src="docs/screenshots/investments.webp" alt="Net worth chart over three months, above totals for invested, cash and owed with the accounts in each">
+
+### Use it on your phone
+
+The layout adapts to small screens, and you can add it to your home screen to open it like
+an app.
+
+<p>
+  <img src="docs/screenshots/home-phone.webp" alt="Home page on a phone" width="300">
+  <img src="docs/screenshots/plan-phone.webp" alt="Spending plan on a phone" width="300">
+</p>
 
 ## Tech stack
 
